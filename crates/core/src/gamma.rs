@@ -29,6 +29,8 @@ const LIST_IN_REPO: &str = "G.A.M.M.A/modpack_data/modlist.txt";
 const DOWNLOADS_IN_REPO: &str = "G.A.M.M.A/modpack_data/modpack_maker_list.txt";
 const NEWEST: &str = "refs/aez/new";
 const STATE: &str = ".aez/gamma.json";
+/// How an update is called in the undo history.
+pub const UPDATE_LABEL: &str = "Cập nhật GAMMA lên bản";
 const INSTALLED_LIST: &str = ".Grok's Modpack Installer/mods.txt";
 
 /// A line of the download list. Its number is part of the mod's name.
@@ -255,7 +257,7 @@ pub struct Plan {
 }
 
 /// What a file of a clone becomes: which mod it belongs to (none for the game itself) and its path.
-fn place(clone: &str, path: &str, game: &Path) -> Option<(Option<String>, String)> {
+fn place(clone: &str, path: &str, game: &Path, guns: &str) -> Option<(Option<String>, String)> {
     let safe = safe_path(path).is_some_and(|p| p.to_string_lossy().replace('\\', "/") == path);
     if !safe {
         return None;
@@ -271,7 +273,7 @@ fn place(clone: &str, path: &str, game: &Path) -> Option<(Option<String>, String
         }
         "teivaz_anomaly_gunslinger" => {
             let (_, rest) = path.split_once("gamedata/").filter(|(before, _)| before.is_empty() || before.ends_with('/'))?;
-            Some((Some(GUNSLINGER.to_string()), format!("mods/{GUNSLINGER}/gamedata/{rest}")))
+            Some((Some(guns.to_string()), format!("mods/{guns}/gamedata/{rest}")))
         }
         _ => {
             let (folder, _) = path.split_once('/')?;
@@ -282,14 +284,42 @@ fn place(clone: &str, path: &str, game: &Path) -> Option<(Option<String>, String
 
 type Laid = HashMap<String, (Option<String>, Blob)>;
 
+/// The folder of the Gunslinger mod, whose number changes like any other.
+fn gunslinger(rows: &[Row]) -> String {
+    let title = GUNSLINGER.split_once("- ").and_then(|(_, rest)| rest.split_once(" - ")).map_or("", |(title, _)| title);
+    rows.iter().find(|r| key(&r.title) == key(title)).map_or_else(|| GUNSLINGER.to_string(), Row::folder)
+}
+
+/// Files the clones lay over a mod under its old number belong to the same mod under its new one.
+fn renumber(laid: Laid, names: &HashMap<String, String>) -> Laid {
+    let (moving, mut all): (Laid, Laid) = laid.into_iter().partition(|(_, (folder, _))| folder.as_ref().is_some_and(|f| names.contains_key(&key(f))));
+    for (_, (folder, mut blob)) in moving {
+        let new = &names[&key(&folder.expect("has one"))];
+        let rest = blob.to.splitn(3, '/').nth(2).unwrap_or_default().to_string();
+        blob.to = format!("mods/{new}/{rest}");
+        // A folder that has the new number already counts more.
+        all.entry(blob.to.to_lowercase()).or_insert((Some(new.clone()), blob));
+    }
+    all
+}
+
+/// A name without its number.
+fn unnumbered(name: &str) -> &str {
+    match name.split_once("- ") {
+        Some((number, rest)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => rest,
+        _ => name,
+    }
+}
+
 /// Everything the clones put on the PC at these commits, by path in lower case.
-fn laid(clones: &Clones, commits: &BTreeMap<&'static str, String>, game: &Path) -> Result<Laid> {
+fn laid(clones: &Clones, commits: &BTreeMap<&'static str, String>, game: &Path, rows: &[Row]) -> Result<Laid> {
+    let guns = gunslinger(rows);
     let mut all = Laid::new();
     for clone in CLONES {
         let mut files: Vec<TreeFile> = clones.repos[clone].files(&commits[clone], "")?;
         files.sort_by(|a, b| a.path.cmp(&b.path));
         for file in files {
-            if let Some((folder, to)) = place(clone, &file.path, game) {
+            if let Some((folder, to)) = place(clone, &file.path, game, &guns) {
                 all.insert(to.to_lowercase(), (folder, Blob { clone, sha: file.sha, to }));
             }
         }
@@ -421,16 +451,32 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
     let range = format!("{}..{}", applied[DEFINITION], newest[DEFINITION]);
     preview.news = definition.ask(&["log", "--no-merges", "--format=%cs %s", "-60", &range])?.lines().map(str::to_string).collect();
 
-    let folder_here = |name: &str| store.0.iter().find(|l| key(&l.name) == key(name)).map(|l| l.name.clone()).unwrap_or_else(|| name.to_string());
+    let claimed: HashSet<String> = old_rows.iter().chain(&new_rows).map(|r| key(&r.folder())).collect();
+    // The folder of a mod on this PC, also when an update that could not fetch it left the old number.
+    let folder_here = |name: &str| -> Option<String> {
+        let exact = store.0.iter().find(|l| key(&l.name) == key(name)).map(|l| l.name.clone()).unwrap_or_else(|| name.to_string());
+        let other = || store.0.iter().map(|l| &l.name)
+            .find(|n| unnumbered(n) != n.as_str() && key(unnumbered(n)) == key(unnumbered(name)) && !claimed.contains(&key(n)) && inst.mod_dir(n).is_dir());
+        if inst.mod_dir(&exact).is_dir() { Some(exact) } else { other().cloned() }
+    };
+    let once = |list: &[Row], url: &str| list.iter().filter(|r| r.url == url).count() == 1;
+    let listed: HashSet<String> = store.0.iter().map(|l| key(&l.name)).collect();
     let broken: HashSet<String> = broken.iter().map(|n| key(n)).collect();
     let (mut parcels, mut renames) = (Vec::new(), Vec::new());
     for row in &new_rows {
         let folder = row.folder();
-        let old = old_rows.iter().find(|o| o.same_mod(row)).or_else(|| old_rows.iter().find(|o| o.url == row.url && !new_rows.iter().any(|n| n.same_mod(o))));
-        let old_folder = old.map(|o| folder_here(&o.folder())).filter(|f| inst.mod_dir(f).is_dir());
+        // Another title at the same address is the same mod renamed, unless several share the address.
+        let old = old_rows.iter().find(|o| o.same_mod(row) && o.number == row.number)
+            .or_else(|| old_rows.iter().find(|o| o.same_mod(row)))
+            .or_else(|| old_rows.iter().find(|o| o.url == row.url && once(&old_rows, &row.url) && once(&new_rows, &row.url) && !new_rows.iter().any(|n| n.same_mod(o))));
+        let old_folder = old.and_then(|o| folder_here(&o.folder()));
         let moved = old_folder.clone().filter(|f| key(f) != key(&folder));
         let gone = !inst.mod_dir(&folder).is_dir() && moved.is_none();
         let parcel = |old_folder| Parcel { row: row.clone(), old_folder, archive: Archive::Wanted };
+        // No folder and no line: the player threw it out, so it stays out.
+        if gone && old.is_some_and(|o| !listed.contains(&key(&folder)) && !listed.contains(&key(&o.folder()))) {
+            continue;
+        }
         match old {
             None => {
                 preview.new_mods.push(folder);
@@ -440,7 +486,7 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
                 preview.changed_mods.push(folder);
                 parcels.push(parcel(moved));
             }
-            Some(_) if gone || broken.contains(&key(&folder)) => {
+            Some(_) if gone || broken.contains(&key(&folder)) || moved.as_ref().is_some_and(|m| broken.contains(&key(m))) => {
                 preview.mended.push(folder);
                 parcels.push(parcel(moved));
             }
@@ -448,12 +494,15 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
         }
     }
 
-    let before = laid(&clones, applied, &inst.game_dir)?;
-    let after = laid(&clones, &newest, &inst.game_dir)?;
+    let numbers: HashMap<String, String> = renames.iter().cloned()
+        .chain(parcels.iter().filter_map(|p| Some((p.old_folder.clone()?, p.row.folder()))))
+        .map(|(old, new)| (key(&old), new)).collect();
+    let before = renumber(laid(&clones, applied, &inst.game_dir, &old_rows)?, &numbers);
+    let after = renumber(laid(&clones, &newest, &inst.game_dir, &new_rows)?, &numbers);
     let from_archive: HashSet<String> = new_rows.iter().map(|r| key(&r.folder())).collect();
     let arriving: HashSet<String> = parcels.iter().map(|p| key(&p.row.folder())).collect();
-    // A mod with a new number and new files is put together afresh; following both is not worth it.
-    let renamed: HashSet<String> = renames.iter().map(|(_, new)| key(new)).collect();
+    // Single files go in before a folder gets its new number, so they are named by the old one.
+    let still: HashMap<String, String> = renames.iter().map(|(old, new)| (key(new), old.clone())).collect();
     let mut over: HashMap<String, Vec<Blob>> = HashMap::new();
     let mut whole: BTreeMap<String, Vec<Blob>> = BTreeMap::new();
     let mut steps = Vec::new();
@@ -462,7 +511,6 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
     let full = |to: &str| if Path::new(to).is_absolute() { PathBuf::from(to) } else { inst.root.join(to) };
     let mut have: HashMap<String, bool> = HashMap::new();
     let had_before: HashSet<String> = before.values().filter_map(|(folder, _)| folder.as_ref().map(|f| key(f))).collect();
-    let in_list: HashSet<String> = store.0.iter().map(|l| key(&l.name)).collect();
     for path in paths {
         let (old, new) = (before.get(path), after.get(path));
         let (folder, _) = new.or(old).expect("in one of them");
@@ -474,7 +522,7 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
             let here = *have.entry(key(name)).or_insert_with(|| has_content(&inst.mod_dir(name)) || inst.mod_dir(name).join("meta.ini").is_file());
             if !here && !from_archive.contains(&key(name)) {
                 // A mod the player threw out stays out.
-                if had_before.contains(&key(name)) && !in_list.contains(&key(name)) {
+                if had_before.contains(&key(name)) && !listed.contains(&key(name)) {
                     continue;
                 }
                 if let Some((_, blob)) = new {
@@ -488,11 +536,12 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
             continue;
         }
         let Some(name) = folder.as_ref().map(|n| key(n)).or(Some(String::new())) else { continue };
-        if renamed.contains(&name) {
-            continue;
-        }
         let to = &new.or(old).expect("in one of them").1.to;
-        let on_disk = full(to);
+        let at = |to: &str| match still.get(&name) {
+            Some(folder) => format!("mods/{folder}/{}", to.splitn(3, '/').nth(2).unwrap_or_default()),
+            None => to.to_string(),
+        };
+        let on_disk = full(&at(to));
         let content = fs::read(&on_disk).ok();
         let is = |sha: &Option<String>| match (&content, sha) {
             (Some(bytes), Some(sha)) => hash::of_bytes(bytes) == *sha || hash::of_bytes(&hash::without_cr(bytes)) == *sha,
@@ -517,7 +566,8 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
             preview.replaced.push(shown);
         }
         clear_shaders |= path.contains("/shaders/");
-        steps.push(FileStep { put: new.map(|(_, b)| b.clone()), old: content.map(|_| to.clone()), in_game: folder.is_none() });
+        let put = new.map(|(_, b)| Blob { to: at(&b.to), ..b.clone() });
+        steps.push(FileStep { put, old: content.map(|_| at(to)), in_game: folder.is_none() });
     }
     preview.files = steps.len() + whole.values().map(Vec::len).sum::<usize>();
     for name in whole.keys() {
@@ -569,6 +619,7 @@ impl Plan {
         let folder = downloads(inst);
         fs::create_dir_all(&folder).explain("Không tạo được thư mục downloads.")?;
         let total = self.parcels.len() as u64;
+        let mut fetched: HashSet<(String, PathBuf)> = HashSet::new();
         for (i, parcel) in self.parcels.iter_mut().enumerate() {
             job.step("Tải mod của GAMMA", i as u64, total);
             if matches!(parcel.archive, Archive::Here(_)) {
@@ -577,6 +628,11 @@ impl Plan {
             job.check()?;
             let row = &parcel.row;
             let to = folder.join(row.archive());
+            // Many lines take another part of the same archive.
+            if fetched.contains(&(row.url.clone(), to.clone())) || (!row.md5.is_empty() && to.is_file() && md5_of(&to, job)? == row.md5) {
+                parcel.archive = Archive::Here(to);
+                continue;
+            }
             job.say(format!("{} ({}/{total})", row.folder(), i + 1));
             let got = if row.from_moddb() {
                 let landed = folder.join(".aez");
@@ -604,6 +660,7 @@ impl Plan {
                         fs::remove_file(&to).explain("Không thay được file tải cũ.")?;
                     }
                     crate::journal::rename_patiently(&landed, &to).explain("Không lưu được file vừa tải.")?;
+                    fetched.insert((row.url.clone(), to.clone()));
                     Archive::Here(to)
                 }
             };
@@ -623,7 +680,7 @@ impl Plan {
         let result = self.put_together(store, id, &ready, &game, job);
         if result.is_err() {
             for dir in [ready, game.join("ready").join(id.to_string())] {
-                let _ = fs::remove_dir_all(dir);
+                store.drop_ready(&dir);
             }
         }
         result
@@ -700,13 +757,6 @@ impl Plan {
             }
             moves.push(step(format!("{at_ready}/mods/{name}"), format!("mods/{name}")));
         }
-        for (i, (old, _)) in self.renames.iter().enumerate() {
-            moves.push(step(format!("mods/{old}"), format!("{at_ready}/named/{i}")));
-        }
-        for (i, (_, new)) in self.renames.iter().enumerate() {
-            moves.push(step(format!("{at_ready}/named/{i}"), format!("mods/{new}")));
-        }
-
         // The game folder may be on another drive, so its files are made ready there.
         let base = format!("{}/", inst.game_dir.to_string_lossy().replace('\\', "/"));
         let own = game.to_string_lossy().replace('\\', "/");
@@ -724,9 +774,11 @@ impl Plan {
                 moves.push(step(from, blob.to.clone()));
             }
         }
-        let shaders = inst.game_dir.join("appdata/shaders_cache");
-        if self.clear_shaders && shaders.is_dir() {
-            moves.push(step(format!("{base}appdata/shaders_cache"), format!("{own}/trash/{id}/shaders_cache")));
+        for (i, (old, _)) in self.renames.iter().enumerate() {
+            moves.push(step(format!("mods/{old}"), format!("{at_ready}/named/{i}")));
+        }
+        for (i, (_, new)) in self.renames.iter().enumerate() {
+            moves.push(step(format!("{at_ready}/named/{i}"), format!("mods/{new}")));
         }
         let _ = fs::remove_dir_all(&blobs);
 
@@ -748,14 +800,20 @@ impl Plan {
         }
 
         job.step("Thay vào GAMMA", 0, 0);
-        let names: HashMap<String, String> = self.renames.iter().map(|(old, new)| (key(old), new.clone()))
-            .chain(self.parcels.iter().filter(|p| !left.iter().any(|l| l.name == p.row.folder()))
-                .filter_map(|p| Some((key(p.old_folder.as_ref()?), p.row.folder())))).collect();
+        let failed = |p: &Parcel| left.iter().any(|l| l.name == p.row.folder());
+        let names: HashMap<String, String> = self.renames.iter().cloned()
+            .chain(self.parcels.iter().filter(|p| !failed(p)).filter_map(|p| Some((p.old_folder.clone()?, p.row.folder()))))
+            .map(|(old, new)| (key(&old), new)).collect();
+        // A mod whose new files could not be had stays what it was, old number included.
+        let stays: HashMap<String, String> = self.parcels.iter().filter(|p| failed(p))
+            .filter_map(|p| Some((key(&p.row.folder()), p.old_folder.clone()?))).collect();
         let follow = |list: &[Wish]| -> Vec<Wish> {
-            list.iter().map(|w| Wish { name: names.get(&key(&w.name)).cloned().unwrap_or_else(|| w.name.clone()), on: w.on }).collect()
+            let mut seen = HashSet::new();
+            list.iter().map(|w| Wish { name: names.get(&key(&w.name)).or(stays.get(&key(&w.name))).cloned().unwrap_or_else(|| w.name.clone()), on: w.on })
+                .filter(|w| seen.insert(key(&w.name))).collect()
         };
-        let mine: Vec<Wish> = Lines::of(store).0.into_iter().map(|l| Wish { name: l.name, on: l.on }).collect();
-        let mut merged = merge(&follow(&self.old_list), &self.new_list, &follow(&mine));
+        let mine: Vec<Wish> = follow(&Lines::of(store).0.into_iter().map(|l| Wish { name: l.name, on: l.on }).collect::<Vec<_>>());
+        let mut merged = merge(&follow(&self.old_list), &follow(&self.new_list), &mine);
         // A line of G.A.M.M.A.'s list without a folder would only be a mod that gives nothing.
         let coming: HashSet<String> = moves.iter().filter_map(|m| m.to.strip_prefix("mods/")).filter(|n| !n.contains('/')).map(key).collect();
         let had: HashSet<String> = mine.iter().map(|w| key(&w.name)).collect();
@@ -772,13 +830,23 @@ impl Plan {
             fs::create_dir_all(ready.join("mods").join(&name)).explain("Không tạo được thư mục cho nhóm.")?;
             moves.push(step(format!("{at_ready}/mods/{name}"), format!("mods/{name}")));
         }
-        store.replace_list(id, format!("Cập nhật GAMMA lên bản {}", self.preview.to), moves, &merged)?;
+        let gone: HashSet<String> = names.iter().filter(|(old, new)| **old != key(new)).map(|(old, _)| old.clone()).collect();
+        store.replace_list(id, format!("{UPDATE_LABEL} {}", self.preview.to), moves, &merged, &gone)?;
+        if self.clear_shaders {
+            clear_shaders(&inst);
+        }
         let _ = fs::remove_dir_all(ready);
         let _ = fs::remove_dir_all(game.join("ready"));
         let word = if left.is_empty() { "Đã cập nhật xong.".to_string() } else { format!("Đã cập nhật, còn {} mod chưa được.", left.len()) };
         job.log(if left.is_empty() { Tone::Good } else { Tone::Bad }, word);
         Ok(left)
     }
+}
+
+/// The game builds this cache anew from the shaders it finds. It is no part of what can be undone:
+/// the game has made another one by then.
+pub fn clear_shaders(inst: &Instance) {
+    let _ = fs::remove_dir_all(inst.game_dir.join("appdata/shaders_cache"));
 }
 
 /// Unpacks an archive and keeps the folders the list asks for, the later over the earlier.

@@ -72,13 +72,14 @@ fn plain(path: &str) -> String {
 }
 
 /// For every step the first earlier one that starts where it ends, and whether an earlier one ends
-/// where it starts. An update has thousands of steps, so this is one walk over them.
+/// where it starts or at a folder around that. An update has thousands of steps, so this is one walk over them.
 fn earlier(moves: &[Move]) -> Vec<(Option<usize>, bool)> {
     let mut starts: HashMap<String, usize> = HashMap::new();
     let mut ends: HashSet<String> = HashSet::new();
     moves.iter().enumerate().map(|(i, step)| {
         let (from, to) = (plain(&step.from), plain(&step.to));
-        let found = (starts.get(&to).copied(), ends.contains(&from));
+        let arrives = std::iter::successors(Some(from.as_str()), |p| p.rsplit_once('/').map(|(parent, _)| parent)).any(|p| ends.contains(p));
+        let found = (starts.get(&to).copied(), arrives);
         starts.entry(from).or_insert(i);
         ends.insert(to);
         found
@@ -90,7 +91,8 @@ pub fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut wait = 20;
     loop {
         match fs::rename(from, to) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && wait < 1500 && from.exists() => {
+            // Refused, or 32 and 33: in use by another program.
+            Err(e) if (e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33))) && wait < 1500 && from.exists() => {
                 std::thread::sleep(Duration::from_millis(wait));
                 wait *= 2;
             }
@@ -168,6 +170,11 @@ impl Journal {
         self.saved.next_id
     }
 
+    /// Whether no change is left half done.
+    pub fn settled(&self) -> bool {
+        self.saved.pending.is_none()
+    }
+
     pub fn undo_label(&self) -> Option<&str> {
         self.saved.done.last().map(|c| c.label.as_str())
     }
@@ -214,6 +221,9 @@ impl Journal {
                 continue;
             }
             if to.exists() && !from.exists() {
+                if let Some(parent) = from.parent() {
+                    fs::create_dir_all(parent).explain("Không tạo được thư mục.")?;
+                }
                 rename_patiently(&to, &from)
                     .explain(format!("Không đưa lại được thư mục {}. Đóng cửa sổ đang mở nó rồi mở lại app.", step.from))?;
             }
@@ -394,6 +404,53 @@ mod tests {
         assert_eq!(journal.redo().unwrap().as_deref(), Some("Thay a"));
         assert_eq!(read(&tmp, "mods/a/f"), ".aez/ready/1");
         assert_eq!(journal.redo().unwrap(), None);
+    }
+
+    /// A virus scanner reads new files, which Windows reports as "in use" and not as "refused".
+    #[test]
+    fn waits_for_a_file_that_is_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (from, to) = (tmp.path().join("a"), tmp.path().join("b"));
+        fs::write(&from, "x").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&from).unwrap();
+        let let_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        rename_patiently(&from, &to).unwrap();
+        let_go.join().unwrap();
+        assert!(to.exists());
+    }
+
+    /// The swap fails, and so does putting back. Once the file is free, opening the app mends it.
+    #[test]
+    fn mends_itself_later_when_putting_back_failed_too() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (tmp, mut journal) = setup();
+        fs::create_dir_all(tmp.path().join("mods/taken")).unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(tmp.path().join("mods/a/f")).unwrap();
+        // One file out of `ready` first, then the held file: that step fails.
+        let moves = vec![
+            Move { from: ".aez/ready/1/f".into(), to: "mods/new/f".into() },
+            Move { from: "mods/a/f".into(), to: ".aez/trash/1/f".into() },
+        ];
+        let pinned = fs::OpenOptions::new().read(true).share_mode(1).open(tmp.path().join(".aez/ready/1/f")).unwrap();
+        drop(pinned);
+        assert!(journal.commit(1, "x".into(), "+a\r\n", "-a\r\n", moves.clone()).is_err());
+        drop(held);
+        assert!(journal.settled());
+        // Cut off after the first step, and the empty folder it came from is gone.
+        let change = Change { id: 1, label: "x".into(), before: journal.keep_list("+a\r\n").unwrap(), after: journal.keep_list("-a\r\n").unwrap(), moves };
+        journal.saved.pending = Some(Pending { change, back: false });
+        journal.save().unwrap();
+        fs::create_dir_all(tmp.path().join("mods/new")).unwrap();
+        fs::rename(tmp.path().join(".aez/ready/1/f"), tmp.path().join("mods/new/f")).unwrap();
+        fs::remove_dir_all(tmp.path().join(".aez/ready")).unwrap();
+        let mut journal = Journal::open(tmp.path(), &tmp.path().join("modlist.txt")).unwrap();
+        assert!(!journal.settled());
+        assert_eq!(journal.recover().unwrap().as_deref(), Some("x"));
+        assert!(tmp.path().join("mods/a/f").exists() && !tmp.path().join("mods/new/f").exists());
     }
 
     #[test]

@@ -322,6 +322,13 @@ impl Store {
     pub fn ready_dir(&self, id: u64) -> PathBuf {
         self.inst.own_dir().join("ready").join(id.to_string())
     }
+    /// Clears what was being put together, unless a change is still half done: then some of the
+    /// player's own folders may stand there.
+    pub fn drop_ready(&self, dir: &Path) {
+        if self.journal.settled() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
     pub fn next_id(&mut self) -> u64 {
         self.journal.next_id()
     }
@@ -361,9 +368,16 @@ impl Store {
         self.change(id, label, moves, |list| { list.follow(wishes, true); Ok(()) })
     }
 
-    /// The same for a list that was worked out from this one, so it names every line.
-    pub fn replace_list(&mut self, id: u64, label: String, moves: Vec<Move>, wishes: &[Wish]) -> Result<()> {
-        self.change(id, label, moves, |list| { list.follow(wishes, false); Ok(()) })
+    /// The same for a list that was worked out from this one, so it names every line. `gone` are the
+    /// old names of mods that have another one now.
+    pub fn replace_list(&mut self, id: u64, label: String, moves: Vec<Move>, wishes: &[Wish], gone: &HashSet<String>) -> Result<()> {
+        self.change(id, label, moves, |list| {
+            for name in gone {
+                list.remove(name);
+            }
+            list.follow(wishes, false);
+            Ok(())
+        })
     }
 
     pub fn undo(&mut self) -> Result<Option<String>> {

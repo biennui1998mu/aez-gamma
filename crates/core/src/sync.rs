@@ -5,7 +5,6 @@
 //! that do not come with G.A.M.M.A. are uploaded; the others everybody already has.
 use crate::archive::safe_path;
 use crate::error::{Error, Explain, Result};
-use crate::files;
 use crate::git::{Git, Person, Repo, Source, TreeFile};
 use crate::hash::{self, Cache, Wanted};
 use crate::instance::Instance;
@@ -31,21 +30,33 @@ const FETCH_SIZE: u64 = 200_000_000;
 /// never put a program on somebody's PC.
 const LEFT_OUT: &[&str] = &[
     "exe", "dll", "com", "scr", "msi", "bat", "cmd", "ps1", "vbs", "js", "jar", "lnk", "url", "reg", "hta", "cpl", "sys",
-    "pdb", "mdmp", "dmp", "log", "bak", "tmp", "mohidden", "zip", "7z", "rar", "psd", "pdn", "xcf", "blend", "blend1", "max",
+    "pdb", "mdmp", "dmp", "log", "bak", "backup", "tmp", "py", "pyw", "sh", "mohidden", "zip", "7z", "rar", "psd", "pdn", "xcf", "blend", "blend1", "max",
 ];
 
-/// Whether a file of a mod, given by its path in the mod, is shared.
+/// What belongs to one player: saves and settings. A mod made from Mod Organizer's `overwrite` folder
+/// is full of them, and the repository may be open to everybody.
+const PRIVATE: &[&str] = &["axr_options.ltx", "user.ltx", "desktop.ini", "thumbs.db"];
+const PRIVATE_TYPES: &[&str] = &["scop", "scoc", "scos", "sav"];
+
+/// Whether a file of a mod, given by its path in the mod, is shared. Holds for both directions.
 fn shared(rel: &str) -> bool {
     let lower = rel.to_lowercase();
+    if lower.split('/').any(|part| part.starts_with('.')) {
+        return false;
+    }
     let name = lower.rsplit('/').next().unwrap_or_default();
-    if name.rsplit_once('.').is_some_and(|(_, ext)| LEFT_OUT.contains(&ext)) || name == "desktop.ini" || name == "thumbs.db" {
+    let kind = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    if LEFT_OUT.contains(&kind) || PRIVATE_TYPES.contains(&kind) || PRIVATE.contains(&name) {
         return false;
     }
     match lower.split_once('/') {
-        Some((dir, _)) => files::is_game_dir(dir),
+        Some((dir, _)) => SHARED_DIRS.contains(&dir),
         None => name == "meta.ini" || ["txt", "md"].iter().any(|e| name.ends_with(&format!(".{e}"))) || name.starts_with("licen"),
     }
 }
+
+/// `appdata` holds saves, settings and screenshots, `bin` the programs of the game.
+const SHARED_DIRS: &[&str] = &["gamedata", "db"];
 
 /// The lines of a `meta.ini` that say what the mod is, and none that say whose PC it was on.
 pub fn clean_meta(bytes: &[u8]) -> Vec<u8> {
@@ -169,6 +180,9 @@ pub struct Pushed {
     pub too_big: Vec<String>,
     /// Nothing had changed since the last time.
     pub same: bool,
+    /// Mods in the player's folder that are not on this PC. When there are any, nothing was sent:
+    /// the player has to say first that they may go.
+    pub gone: Vec<String>,
 }
 
 /// What taking over somebody's list would do, before any of it is done.
@@ -233,11 +247,11 @@ impl Sync {
         Ok(Self { repo, inst: inst.clone(), cache: Cache::open(dir.join("hashes.txt")) })
     }
 
-    pub fn person(&self, ask: bool) -> Result<Person> {
-        self.repo.person(ask)
+    pub fn person(&self, ask: bool, job: &Job) -> Result<Person> {
+        self.repo.person(ask, job)
     }
-    pub fn may_push(&self) -> Option<bool> {
-        self.repo.may_push()
+    pub fn may_push(&self, job: &Job) -> Option<bool> {
+        self.repo.may_push(job)
     }
 
     fn read_list(&self, commit: &str, name: &str, job: &Job) -> Result<(Shared, Vec<TreeFile>)> {
@@ -301,17 +315,26 @@ impl Sync {
     }
 
     /// Puts this PC's list and own mods up, in the folder of whoever is signed in.
-    pub fn push(&mut self, store: &Lines, job: &Job) -> Result<Pushed> {
-        let person = self.repo.person(false)?;
+    pub fn push(&mut self, store: &Lines, drop_gone: bool, job: &Job) -> Result<Pushed> {
+        let person = self.repo.person(false, job)?;
         let me = format!("{PEOPLE}/{}", person.login);
         let gamma = crate::gamma::names(&self.inst)?;
         let active: Vec<String> = store.0.iter().filter(|l| l.on && !l.name.ends_with(SEPARATOR)).map(|l| l.name.clone()).collect();
-        let (theirs, mine): (Vec<String>, Vec<String>) = active.into_iter().partition(|n| gamma.contains(&key(n)));
+        let (theirs, mut mine): (Vec<String>, Vec<String>) = active.into_iter().partition(|n| gamma.contains(&key(n)));
         if let Some(bad) = mine.iter().find(|n| check_name(n).ok().as_ref() != Some(*n)) {
             return Err(Error::new(format!("Tên mod \"{bad}\" có ký tự lạ nên không đẩy lên được. Hãy đổi tên nó.")));
         }
         job.say(format!("{} mod tự thêm đang bật, đẩy vào {me}", mine.len()));
-        let scan = self.scan(&mine, job)?;
+        let mut scan = self.scan(&mine, job)?;
+        // Nothing but settings or programs: there is nothing to give to others.
+        mine.retain(|name| {
+            let useful = scan[name].iter().any(|f| f.rel.contains('/'));
+            if !useful {
+                job.log(Tone::Bad, format!("{name}: chỉ có file cá nhân hoặc chương trình, không đẩy lên"));
+                scan.remove(name);
+            }
+            useful
+        });
         job.step("So với bản trên GitHub", 0, 0);
         let configs = self.prints(&theirs);
 
@@ -347,6 +370,15 @@ impl Sync {
                 Some(tip) => self.repo.files(tip, "")?,
                 None => vec![],
             };
+            if let (Some(tip), false) = (&tip, drop_gone) {
+                // A new PC, or a friend's: its list must not wipe out the mods that are up there.
+                let old = self.read_list(tip, &person.login, job).map(|(old, _)| old.own).unwrap_or_default();
+                let gone: Vec<String> = old.into_iter().filter(|n| !mine.iter().any(|m| key(m) == key(n)) && !self.inst.mod_dir(n).is_dir()).collect();
+                if !gone.is_empty() {
+                    job.say(format!("Trên GitHub đang có {} mod mà máy này không có, chưa đẩy gì.", gone.len()));
+                    return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: sent.0, sent_bytes: sent.1, too_big, same: false, gone });
+                }
+            }
             let known = crate::git::known(&there);
             let mut missing: Vec<(&String, &(PathBuf, u64, bool))> = places.iter().filter(|(sha, _)| !known.contains(sha.as_str())).collect();
             missing.sort_by(|a, b| a.1.0.cmp(&b.1.0));
@@ -405,7 +437,7 @@ impl Sync {
                     let same = serde_json::to_string(&old).ok() == serde_json::to_string(&list).ok();
                     if same && paths(&old_mods) == paths(&tree) {
                         job.log(Tone::Good, "Trên GitHub đã đúng bản này, không có gì mới để đẩy.");
-                        return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: 0, sent_bytes: 0, too_big, same: true });
+                        return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: 0, sent_bytes: 0, too_big, same: true, gone: vec![] });
                     }
                     list.time = now();
                 }
@@ -433,7 +465,7 @@ impl Sync {
                 drop(change);
                 self.repo.look(job)?;
                 job.log(Tone::Good, format!("Đã đẩy lên main, thư mục {me}."));
-                return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: sent.0, sent_bytes: sent.1, too_big, same: false });
+                return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: sent.0, sent_bytes: sent.1, too_big, same: false, gone: vec![] });
             }
             job.say("Có người vừa đẩy lên trước, làm lại trên bản mới nhất.");
         }
@@ -588,7 +620,7 @@ impl Sync {
             store.take_over(id, format!("Lấy list của {}", plan.preview.by), moves, &plan.wishes)
         });
         if result.is_err() {
-            let _ = fs::remove_dir_all(&ready);
+            store.drop_ready(&ready);
             return result;
         }
         let _ = fs::remove_dir_all(self.blobs());

@@ -116,6 +116,8 @@ export interface Pushed {
   sentBytes: number;
   tooBig: string[];
   same: boolean;
+  /** Up there but not on this PC. Then nothing was sent and the player is asked. */
+  gone: string[];
 }
 export interface TakePreview {
   by: string;

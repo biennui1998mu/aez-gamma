@@ -296,7 +296,12 @@ async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<()> + 
         let mut inner = state.lock();
         inner.conflicts = None;
         let store = inner.store_to_change()?;
+        let labels = |s: &Store| [s.undo_label(), s.redo_label()].map(|l| l.is_some_and(|l| l.starts_with(gamma::UPDATE_LABEL)));
+        let was = labels(store);
         job(store)?;
+        if was != labels(store) {
+            gamma::clear_shaders(&store.inst);
+        }
         let gamma = gamma::state_name(&store.inst);
         inner.gamma = gamma;
         Ok(snapshot(&inner))

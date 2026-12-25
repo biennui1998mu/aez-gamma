@@ -27,7 +27,7 @@ fn seven_zip() -> PathBuf {
 fn all(dir: &Path) -> HashMap<String, Vec<u8>> {
     walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file())
         .map(|e| (e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"), fs::read(e.path()).unwrap()))
-        .filter(|(p, _)| !p.contains(".aez/") && !p.contains(".git/") && !p.starts_with("downloads/")).collect()
+        .filter(|(p, _)| !p.contains("shaders_cache/") && !p.contains(".aez/") && !p.contains(".git/") && !p.starts_with("downloads/")).collect()
 }
 
 const DEF: &str = "Stalker_GAMMA";
@@ -38,6 +38,7 @@ struct World {
     store: Store,
     archives: PathBuf,
     port: u16,
+    visits: std::sync::atomic::AtomicUsize,
 }
 
 impl World {
@@ -76,7 +77,9 @@ impl World {
         let send = |e: Event| if let Event::Log { text, .. } = e { log.lock().unwrap().push(text) };
         let job = Job::new(&stop, &send);
         let archives = self.archives.clone();
+        let visits = &self.visits;
         let browser = |row: &Row, to: &Path| {
+            visits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let name = format!("{}.zip", row.url.rsplit('/').next().unwrap());
             fs::copy(archives.join(&name), to.join(&name)).map_err(|_| Error::new("Trang mod báo không còn file."))?;
             Ok(to.join(name))
@@ -157,7 +160,7 @@ fn world() -> (World, Vec<String>) {
     }
     let port = serve(archives.clone());
     let (store, _) = Store::open(Instance::open(&root).unwrap()).unwrap();
-    let world = World { tmp, store, archives, port };
+    let world = World { tmp, store, archives, port, visits: 0.into() };
     let addon = |p: &str| format!("G.A.M.M.A/modpack_addons/{p}");
     let old_list = file_list(&["-1- Audio_separator", "+2- A - X", "+3- B - X", "+Old one", "+Tweaks"]);
     for repo in [DEF, "gamma_large_files_v2", "teivaz_anomaly_gunslinger"] {
@@ -268,7 +271,9 @@ fn an_update_keeps_what_the_player_changed() {
     assert_eq!(world.mod_file("5- D - X/gamedata/d.ltx").unwrap(), "d");
     assert!(world.update(&list).unwrap().0.nothing);
 
-    // Both updates can be taken back, to the last byte.
+    // Both updates can be taken back, to the last byte, also when the game has run in between. The
+    // shader cache is the game's own and does not count.
+    put(game.join("appdata/shaders_cache/s"), "cache");
     world.store.undo().unwrap();
     world.store.undo().unwrap();
     assert_eq!(world.list(), before.2);
@@ -279,6 +284,79 @@ fn an_update_keeps_what_the_player_changed() {
     assert_eq!(differs(&before.0, &now.0), Vec::<String>::new());
     assert_eq!(differs(&before.1, &now.1), Vec::<String>::new());
     assert!(!gamma::names(&world.store.inst).unwrap().contains("fresh"));
+}
+
+/// A line put in at the top of the download list gives every mod after it another number.
+#[test]
+fn new_numbers_bring_everything_along() {
+    let (mut world, rows) = world();
+    let before = (all(&world.root()), world.list());
+    let addon = |p: &str| format!("G.A.M.M.A/modpack_addons/{p}");
+    world.commit(DEF, &[
+        ("G.A.M.M.A/modpack_data/modlist.txt", Some(&file_list(&["-1- Audio_separator", "+2- First - X", "+3- A - X", "+4- B - X", "+Old one", "+Tweaks"]))),
+        (&addon("2- A - X/gamedata/over.ltx"), None),
+        (&addon("3- A - X/gamedata/over.ltx"), Some("over2")),
+        (&addon("3- A - X/gamedata/needed.ltx"), Some("needed fix")),
+    ]);
+    let first = world.pack("9.zip", &[("gamedata/first.ltx", "first")]);
+    let list = world.write_rows(&[rows[0].clone(), moddb(9, "0", "First", &first), rows[1].clone(), rows[2].clone()]);
+    let (preview, left) = world.update(&list).unwrap();
+    assert_eq!((preview.new_mods, preview.changed_mods.len(), preview.mended.len(), left.len()), (vec!["2- First - X".to_string()], 0, 0, 0));
+    for (path, text) in [("a.ltx", "a1"), ("over.ltx", "over2"), ("needed.ltx", "needed fix")] {
+        assert_eq!(world.mod_file(&format!("3- A - X/gamedata/{path}")).as_deref(), Some(text), "{path}");
+    }
+    assert_eq!(world.mod_file("4- B - X/gamedata/b.ltx").unwrap(), "b1");
+    // The big file still lies under the old number in its clone, and belongs to the mod all the same.
+    assert!(!world.root().join("mods/2- A - X").exists() && !world.root().join("mods/3- B - X").exists());
+    assert_eq!(world.list(), ["-1- Audio_separator", "+2- First - X", "+3- A - X", "-4- B - X", "+Old one", "+Tweaks", "+Mine", &format!("-{MCM}")]);
+    let (again, _) = world.update(&list).unwrap();
+    assert!(again.nothing, "{again:?}");
+    world.store.undo().unwrap();
+    assert_eq!((all(&world.root()), world.list()), before);
+}
+
+/// New number and new files, but the download fails: the mod goes on working as it was.
+#[test]
+fn a_mod_that_could_not_be_fetched_stays_in_use() {
+    let (mut world, rows) = world();
+    world.store.set_on(&["3- B - X".into()], true).unwrap();
+    let first = world.pack("9.zip", &[("gamedata/first.ltx", "first")]);
+    world.commit(DEF, &[("G.A.M.M.A/modpack_data/modlist.txt", Some(&file_list(&["-1- Audio_separator", "+2- First - X", "+3- A - X", "+4- B - X", "+Old one", "+Tweaks"])))]);
+    let mut new = vec![rows[0].clone(), moddb(9, "0", "First", &first), rows[1].clone(), moddb(77, "0", "B", "00")];
+    let list = world.write_rows(&new);
+    let (_, left) = world.update(&list).unwrap();
+    assert_eq!(left.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["4- B - X"]);
+    assert_eq!(world.list(), ["-1- Audio_separator", "+2- First - X", "+3- A - X", "+3- B - X", "+Old one", "+Tweaks", "+Mine", &format!("-{MCM}")]);
+    assert_eq!(world.mod_file("3- B - X/gamedata/b.ltx").unwrap(), "b1");
+
+    let b = world.pack("77.zip", &[("gamedata/b.ltx", "b2")]);
+    new[3] = moddb(77, "0", "B", &b);
+    let list = world.write_rows(&new);
+    let (preview, left) = world.update(&list).unwrap();
+    assert_eq!((preview.changed_mods, left.len()), (vec!["4- B - X".to_string()], 0));
+    assert_eq!(world.list(), ["-1- Audio_separator", "+2- First - X", "+3- A - X", "+4- B - X", "+Old one", "+Tweaks", "+Mine", &format!("-{MCM}")]);
+    assert_eq!(world.mod_file("4- B - X/gamedata/b.ltx").unwrap(), "b2");
+    assert!(!world.root().join("mods/3- B - X").exists());
+    assert!(world.update(&list).unwrap().0.nothing);
+}
+
+/// Several lines take parts of one archive; and what the player threw out does not come back.
+#[test]
+fn one_visit_for_one_archive_and_none_for_a_mod_thrown_out() {
+    let (mut world, mut rows) = world();
+    let c = world.pack("3.zip", &[("One/gamedata/1.ltx", "1"), ("Two/gamedata/2.ltx", "2")]);
+    rows.push(moddb(3, "One", "C", &c));
+    rows.push(moddb(3, "Two", "D", &c));
+    fs::remove_dir_all(world.root().join("mods/3- B - X")).unwrap();
+    let list = fs::read_to_string(world.store.inst.modlist_path()).unwrap().replace("-3- B - X\r\n", "");
+    fs::write(world.store.inst.modlist_path(), list).unwrap();
+    world.store = Store::open(Instance::open(&world.root()).unwrap()).unwrap().0;
+    let list = world.write_rows(&rows);
+    let (preview, left) = world.update(&list).unwrap();
+    assert_eq!((preview.new_mods.len(), preview.mended.len(), left.len()), (2, 0, 0));
+    assert_eq!(world.visits.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!((world.mod_file("4- C - X/gamedata/1.ltx").unwrap(), world.mod_file("5- D - X/gamedata/2.ltx").unwrap()), ("1".into(), "2".into()));
+    assert!(!world.root().join("mods/3- B - X").exists());
 }
 
 /// The installer lost a download and left an empty folder, as happened on 25/12/2026.

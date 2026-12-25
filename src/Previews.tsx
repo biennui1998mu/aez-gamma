@@ -86,3 +86,15 @@ export function LeftDialog(props: { left: Left[]; onClose: () => void }) {
     </Dialog>
   );
 }
+
+/** The folder on GitHub holds mods this PC does not have. */
+export function GoneDialog(props: { names: string[]; onClose: () => void; onPush: () => void }) {
+  return (
+    <Dialog title={`Bỏ ${props.names.length} mod khỏi GitHub?`} onClose={props.onClose}
+      actions={<><button onClick={props.onClose}>Thôi</button><button className="main" onClick={props.onPush}>Bỏ và đẩy lên</button></>}>
+      <p>Thư mục của bạn trên GitHub đang có các mod này, nhưng máy này không có. Đẩy lên bây giờ thì chúng mất khỏi list.</p>
+      <ul className="plain">{props.names.map((name) => <li key={name}>{bare(name)}</li>)}</ul>
+      <p className="notice">Đang ở máy mới? Bấm Thôi, rồi Lấy list của chính bạn trước.</p>
+    </Dialog>
+  );
+}

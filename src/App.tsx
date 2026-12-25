@@ -7,7 +7,7 @@ import { Install } from "./Install";
 import { marksOf, rowsOf, stepBefore, type Show } from "./list";
 import { Log, useLog } from "./Log";
 import { ModList, type ListHandle } from "./ModList";
-import { LeftDialog, TakeDialog, UpdateDialog } from "./Previews";
+import { GoneDialog, LeftDialog, TakeDialog, UpdateDialog } from "./Previews";
 import { Settings } from "./Settings";
 import { Strip } from "./Strip";
 import { Sync } from "./Sync";
@@ -22,6 +22,7 @@ type Ask =
   | { kind: "install"; view: PackageView; problem?: Problem }
   | { kind: "unpack"; file: string }
   | { kind: "first-push" }
+  | { kind: "gone"; names: string[] }
   | { kind: "take"; preview: TakePreview }
   | { kind: "update"; update: GammaUpdate }
   | { kind: "left"; left: Left[] };
@@ -347,15 +348,18 @@ export function App({ api }: { api: Api }) {
     }
   };
 
-  const push = async () => {
+  const push = async (dropGone = false) => {
     setAsk(null);
     if (!people?.me) {
       const signed = await run("Đăng nhập GitHub", () => api.signIn().then(() => true), () => "Đã đăng nhập.");
       if (!signed) return;
     }
-    await run("Đồng bộ lên GitHub", api.push, (done) => done.same
+    const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone), (done) => done.gone.length
+      ? "Chưa đẩy gì."
+      : done.same
       ? "GitHub đã có đúng list này, không có gì để đẩy."
       : `Đã đẩy ${done.mods} mod tự thêm. Lần này gửi ${done.sentFiles} file, ${size(done.sentBytes)}.${done.tooBig.length ? ` ${done.tooBig.length} file quá 100 MB bị bỏ lại.` : ""}`, true);
+    if (done?.gone.length) setAsk({ kind: "gone", names: done.gone });
   };
   const askPush = () => {
     const before = people?.players.some((p) => p.name === people.me);
@@ -615,6 +619,7 @@ export function App({ api }: { api: Api }) {
           <p className="notice">Ai mở được repo đều xem và tải được các mod này. Lần đầu có thể mất khá lâu; dừng giữa chừng thì lần sau đẩy tiếp phần còn lại.</p>
         </Dialog>
       )}
+      {ask?.kind === "gone" && <GoneDialog names={ask.names} onClose={() => { setAsk(null); setTab("sync"); }} onPush={() => void push(true)} />}
       {ask?.kind === "take" && <TakeDialog preview={ask.preview} onClose={() => { setAsk(null); setTab("sync"); }} onTake={() => void take(ask.preview)} />}
       {ask?.kind === "update" && <UpdateDialog update={ask.update} onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdate()} onUpdate={() => void update(ask.update.preview.to)} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}

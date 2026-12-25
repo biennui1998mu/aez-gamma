@@ -143,9 +143,9 @@ export function mock(): Api {
     openRepo: () => refuse("Không mở được trình duyệt."),
     people: () => (query.has("offline") ? refuse("Không kết nối được GitHub. Kiểm tra mạng rồi bấm Tải lại.") : wait(people, 500)),
     signIn: async () => { await wait(0, 800); people.me = "biennui1998mu"; },
-    push: async () => {
+    push: async (dropGone) => {
       await play("Đẩy mod lên GitHub", [["command", "git push origin main"], ["output", "To https://github.com/biennui1998mu/gamma-mods.git"], ["good", "Đã đồng bộ lên GitHub."]]);
-      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false };
+      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false, gone: !dropGone && query.has("gone") ? ["Better Snow", "Jaku's Grass"] : [] };
     },
     planList: async (by) => {
       await play("Đọc file mod", [["output", `Đọc list của ${by}`]]);

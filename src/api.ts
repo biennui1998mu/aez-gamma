@@ -36,7 +36,7 @@ export interface Api {
   openRepo(): Promise<void>;
   people(): Promise<People>;
   signIn(): Promise<void>;
-  push(): Promise<Pushed>;
+  push(dropGone: boolean): Promise<Pushed>;
   planList(name: string): Promise<TakePreview>;
   takeList(): Promise<Snapshot>;
   gammaCheck(): Promise<boolean>;
@@ -83,7 +83,7 @@ const real: Api = {
   openRepo: () => invoke("open_repo"),
   people: () => invoke("sync_people"),
   signIn: () => invoke("sign_in"),
-  push: () => invoke("sync_push"),
+  push: (dropGone) => invoke("sync_push", { dropGone }),
   planList: (name) => invoke("sync_plan", { name }),
   takeList: () => invoke("sync_take"),
   gammaCheck: () => invoke("gamma_check"),

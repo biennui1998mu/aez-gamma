@@ -55,7 +55,7 @@ impl Pc {
         result
     }
     fn push(&mut self) -> Result<Pushed> {
-        self.job(|store, sync, job| sync.push(&Lines::of(store), job))
+        self.job(|store, sync, job| sync.push(&Lines::of(store), false, job))
     }
     fn take(&mut self, name: &str) -> Result<Preview> {
         self.job(|store, sync, job| {
@@ -97,6 +97,11 @@ const MINE_MODS: &[(&str, &[u8])] = &[
     ("Súng mới/gamedata/textures/a.dds", &[0, 1, 2, 255, 10, 13]),
     ("Súng mới/gamedata/tool.exe", b"MZ"),
     ("Súng mới/meta.ini", b"[General]\ninstallationFile=C:/Users/Somebody/x.zip\nversion=1\n"),
+    ("Súng mới/gamedata/.git/config", b"token"),
+    ("Súng mới/gamedata/configs/axr_options.ltx", b"settings"),
+    ("Súng mới/appdata/savedgames/Admin - quicksave.scop", b"save"),
+    ("Súng mới/appdata/user.ltx", b"keys"),
+    ("Súng mới/bin/x.ini", b"x"),
     ("Tắt sẵn/gamedata/configs/off.ltx", b"off"),
     ("Mods of Mod_separator/meta.ini", b"[General]\n"),
 ];
@@ -179,10 +184,44 @@ fn others_keep_their_folder() {
     assert_eq!(players.iter().map(|p| (p.name.clone(), p.on, p.own)).collect::<Vec<_>>(), [(me(), 3, 1)]);
 }
 
+/// What is only one player's never leaves the PC, not even for a moment in the history.
+#[test]
+fn private_files_stay_here() {
+    let server = Server::new();
+    let list = MINE.replace("+Súng mới", "+Súng mới\r\n+Của riêng");
+    let mut mods = MINE_MODS.to_vec();
+    mods.push(("Của riêng/gamedata/configs/axr_options.ltx", b"settings"));
+    let mut a = Pc::new(server.0.path(), &list, &mods);
+    assert_eq!(a.push().unwrap().mods, 1);
+    let ever = git(server.0.path(), &["log", "--all", "--name-only", "--format="]).to_lowercase();
+    for part in ["appdata", "quicksave", "user.ltx", "axr_options", ".git", "/bin/", "của riêng"] {
+        assert!(!ever.contains(part), "{part}: {ever}");
+    }
+    let objects = git(server.0.path(), &["cat-file", "--batch-check", "--batch-all-objects"]);
+    for secret in ["token", "settings", "save", "keys"] {
+        assert!(!objects.contains(&aez_core::hash::of_bytes(secret.as_bytes())), "{secret}");
+    }
+}
+
+/// The same person on a PC without the mods, for example after Windows was set up again.
+#[test]
+fn another_pc_does_not_wipe_out_the_mods() {
+    let server = Server::new();
+    Pc::new(server.0.path(), MINE, MINE_MODS).push().unwrap();
+    let files = server.files();
+    let mut fresh = Pc::new(server.0.path(), "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n", &[]);
+    let pushed = fresh.push().unwrap();
+    assert_eq!((pushed.gone, pushed.same), (vec!["Súng mới".to_string()], false));
+    assert_eq!(server.files(), files);
+    let pushed = fresh.job(|store, sync, job| sync.push(&Lines::of(store), true, job)).unwrap();
+    assert!(pushed.gone.is_empty());
+    assert!(!server.files().iter().any(|f| f.contains("Súng mới")));
+}
+
 /// A list from the internet is not trusted.
 #[test]
 fn refuses_a_list_that_reaches_outside() {
-    for (own, path) in [("Mod", "gamedata/run.exe"), ("CON", "gamedata/a.ltx"), ("a:b", "gamedata/a.ltx")] {
+    for (own, path) in [("Mod", "gamedata/run.exe"), ("Mod", "appdata/user.ltx"), ("Mod", "gamedata/.git"), ("CON", "gamedata/a.ltx"), ("a:b", "gamedata/a.ltx")] {
         let server = Server::new();
         let mut a = Pc::new(server.0.path(), MINE, MINE_MODS);
         a.push().unwrap();

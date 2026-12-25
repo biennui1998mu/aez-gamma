@@ -66,6 +66,27 @@ async fn long<T: Send + 'static>(app: AppHandle, job: impl FnOnce(&AppHandle, &A
     .await
 }
 
+/// Runs a quiet question that nobody can stop, so it stops itself: without an end it would keep
+/// everything after it waiting.
+fn briefly<T>(job: impl FnOnce(&Job) -> Result<T>) -> Result<T> {
+    let stop = AtomicBool::new(false);
+    let (done, over) = std::sync::mpsc::channel::<()>();
+    let flag = &stop;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            if over.recv_timeout(std::time::Duration::from_secs(90)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        });
+        let result = job(&Job::new(&stop, &|_| {}));
+        drop(done);
+        if result.is_err() && stop.load(Ordering::Relaxed) {
+            return Err(Error::new("GitHub không trả lời. Kiểm tra mạng rồi làm lại."));
+        }
+        result
+    })
+}
+
 fn address(app: &App) -> String {
     app.lock().settings.repo.clone().unwrap_or_else(|| DEFAULT_REPO.into())
 }
@@ -160,13 +181,13 @@ pub async fn sync_people(app: AppHandle) -> Result<People> {
     work(app, |_, state| {
         let inst = state.lock().store()?.inst.clone();
         let _one = hold(&state.jobs.repo);
-        let stop = AtomicBool::new(false);
-        let job = Job::new(&stop, &|_| {});
-        let sync = Sync::open(&inst, &address(state))?;
-        let players = sync.players(&job)?;
-        let me = sync.person(false).ok().map(|p| p.login);
-        let may_push = me.is_some().then(|| sync.may_push()).flatten();
-        Ok(People { players, me, may_push })
+        briefly(|job| {
+            let sync = Sync::open(&inst, &address(state))?;
+            let players = sync.players(job)?;
+            let me = sync.person(false, job).ok().map(|p| p.login);
+            let may_push = me.is_some().then(|| sync.may_push(job)).flatten();
+            Ok(People { players, me, may_push })
+        })
     })
     .await
 }
@@ -177,23 +198,24 @@ pub async fn sign_in(app: AppHandle) -> Result<()> {
     long(app, |_, state, inst, job| {
         let _one = hold(&state.jobs.repo);
         job.say("Mở trình duyệt để đăng nhập GitHub. Đăng nhập xong thì quay lại đây.");
-        let person = Sync::open(inst, &address(state))?.person(true)?;
+        let person = Sync::open(inst, &address(state))?.person(true, job)?;
         job.log(Tone::Good, format!("Đã đăng nhập GitHub: {}.", person.login));
         Ok(())
     })
     .await
 }
 
+/// `drop_gone`: the player agreed that mods missing on this PC leave the repository.
 #[tauri::command]
-pub async fn sync_push(app: AppHandle) -> Result<Pushed> {
-    long(app, |_, state, inst, job| {
+pub async fn sync_push(app: AppHandle, drop_gone: bool) -> Result<Pushed> {
+    long(app, move |_, state, inst, job| {
         let _one = hold(&state.jobs.repo);
         let lines = Lines::of(state.lock().store()?);
         let mut sync = Sync::open(inst, &address(state))?;
-        if sync.may_push() == Some(false) {
+        if sync.may_push(job) == Some(false) {
             return Err(Error::new("Tài khoản GitHub này chưa được mời vào repo. Nhờ chủ repo thêm bạn ở Settings, Collaborators."));
         }
-        sync.push(&lines, job)
+        sync.push(&lines, drop_gone, job)
     })
     .await
 }
@@ -234,8 +256,7 @@ pub async fn sync_take(app: AppHandle) -> Result<Snapshot> {
 pub async fn gamma_check(app: AppHandle) -> Result<bool> {
     work(app, |_, state| {
         let inst = state.lock().store()?.inst.clone();
-        let stop = AtomicBool::new(false);
-        gamma::check(&inst, &list_address(state), &Job::new(&stop, &|_| {}))
+        briefly(|job| gamma::check(&inst, &list_address(state), job))
     })
     .await
 }

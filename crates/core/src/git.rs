@@ -49,22 +49,24 @@ impl Git {
     }
 
     /// The name and token for GitHub from Git's own sign-in store. With `ask` a browser may open.
-    fn stored(&self, ask: bool) -> Option<(String, String)> {
+    fn stored(&self, ask: bool, job: &Job) -> Result<Option<(String, String)>> {
         let mut command = self.command(&["credential", "fill"]);
         if ask {
             command.env_remove("GCM_INTERACTIVE");
         }
-        quiet(&mut command).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let mut child = command.spawn().ok()?;
-        child.stdin.take()?.write_all(b"protocol=https\nhost=github.com\n\n").ok()?;
-        let out = child.wait_with_output().ok().filter(|o| o.status.success())?;
-        let text = String::from_utf8(out.stdout).ok()?;
+        let mut feed = |to: &mut dyn Write| to.write_all(b"protocol=https\nhost=github.com\n\n").explain("Git dừng giữa chừng.");
+        // Runs like the long work, so the stop button also ends a sign-in nobody finishes.
+        let out = job.run(&mut command, None, Some(&mut feed));
+        job.check()?;
+        let Some(out) = out.ok().filter(|o| o.ok) else { return Ok(None) };
+        let text = out.text();
         let value = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('=')).map(str::to_string);
-        Some((value("username")?, value("password")?))
+        Ok(value("username").zip(value("password")))
     }
 
-    fn keep(&self, name: &str, token: &str) {
-        let mut command = self.command(&["credential", "approve"]);
+    /// Tells the sign-in store that a sign-in works (`approve`) or no longer does (`reject`).
+    fn tell(&self, verdict: &str, name: &str, token: &str) {
+        let mut command = self.command(&["credential", verdict]);
         quiet(&mut command).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
         if let Ok(mut child) = command.spawn() {
             if let Some(mut stdin) = child.stdin.take() {
@@ -290,7 +292,7 @@ impl Repo {
             if wrote != size {
                 return Err(Error::new("Git dừng giữa chừng."));
             }
-            fs::rename(&part, dir.join(sha)).explain("Không ghi được file tạm.")
+            crate::journal::rename_patiently(&part, &dir.join(sha)).explain("Không ghi được file tạm.")
         })
     }
 
@@ -362,7 +364,7 @@ impl Repo {
     // -------------------------------------------------------------- putting up
 
     /// Signs in to GitHub through Git's own helper and says who that is.
-    pub fn person(&self, ask: bool) -> Result<Person> {
+    pub fn person(&self, ask: bool, job: &Job) -> Result<Person> {
         if github_name(&self.address).is_none() {
             // A shared folder or another server: there is no account to ask, so go by the name in Windows.
             let name = std::env::var("USERNAME").unwrap_or_default();
@@ -370,8 +372,17 @@ impl Repo {
             let login = if login.trim_matches('-').is_empty() { "nguoi-choi".into() } else { login };
             return Ok(Person { mail: format!("{login}@localhost"), login });
         }
-        let (name, token) = self.git.stored(ask).ok_or_else(|| Error::new("Chưa đăng nhập GitHub."))?;
-        let about = crate::web::get("https://api.github.com/user", Some(&token)).map_err(|e| {
+        let none = || Error::new("Chưa đăng nhập GitHub.");
+        let user = |token: &str| crate::web::get("https://api.github.com/user", Some(token));
+        let (mut name, mut token) = self.git.stored(ask, job)?.ok_or_else(none)?;
+        let mut about = user(&token);
+        if ask && about.as_ref().is_err_and(|e| e.detail.contains("401")) {
+            // The store would hand out the same dead sign-in for ever.
+            self.git.tell("reject", &name, &token);
+            (name, token) = self.git.stored(true, job)?.ok_or_else(none)?;
+            about = user(&token);
+        }
+        let about = about.map_err(|e| {
             if e.detail.contains("401") { Error::with("Đăng nhập GitHub đã hết hạn. Hãy đăng nhập lại.", e.detail) } else { e }
         })?;
         let about: serde_json::Value = serde_json::from_str(&about).explain("GitHub trả lời không đọc được.")?;
@@ -379,15 +390,15 @@ impl Repo {
         let fine = !login.is_empty() && login.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         let (true, Some(id)) = (fine, about["id"].as_u64()) else { return Err(Error::new("GitHub trả lời không đọc được.")) };
         if ask {
-            self.git.keep(&name, &token);
+            self.git.tell("approve", &name, &token);
         }
         Ok(Person { mail: format!("{id}+{login}@users.noreply.github.com"), login })
     }
 
     /// Whether the signed-in account may write here. `None` when that cannot be asked.
-    pub fn may_push(&self) -> Option<bool> {
+    pub fn may_push(&self, job: &Job) -> Option<bool> {
         let name = github_name(&self.address)?;
-        let (_, token) = self.git.stored(false)?;
+        let (_, token) = self.git.stored(false, job).ok()??;
         let about: serde_json::Value = serde_json::from_str(&crate::web::get(&format!("https://api.github.com/repos/{name}"), Some(&token)).ok()?).ok()?;
         about["permissions"]["push"].as_bool()
     }
