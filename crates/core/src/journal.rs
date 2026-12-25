@@ -170,8 +170,10 @@ impl Journal {
     fn carry_out(&mut self, change: &Change, back: bool) -> Result<()> {
         let (moves, _, goal) = self.steps(change, back);
         let goal = self.kept_list(&goal)?;
-        for step in &moves {
-            if !self.root.join(&step.from).exists() {
+        for (i, step) in moves.iter().enumerate() {
+            // A folder can be moved twice; then the second start appears on the way.
+            let on_the_way = moves[..i].iter().any(|m| m.to == step.from);
+            if !on_the_way && !self.root.join(&step.from).exists() {
                 return Err(Error::new(format!("Không còn thấy thư mục {}, nên chưa đổi gì.", step.from)));
             }
         }

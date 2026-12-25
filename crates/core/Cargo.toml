@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 libloading = "0.8"
+md5 = "0.7"
 rayon = "1"
 roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
