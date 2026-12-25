@@ -1,0 +1,686 @@
+//! Sharing a mod list through a Git repository.
+//!
+//! Everyone has a folder there: `nguoi-choi/<name>/` with `list.json` (the whole list with order and
+//! switches), `files.txt` (size, fingerprint and path of every shared file) and `mods/`. Only mods
+//! that do not come with G.A.M.M.A. are uploaded; the others everybody already has.
+use crate::archive::safe_path;
+use crate::error::{Error, Explain, Result};
+use crate::files;
+use crate::git::{Git, Person, Repo, Source, TreeFile};
+use crate::hash::{self, Cache, Wanted};
+use crate::instance::Instance;
+use crate::job::{Job, Tone};
+use crate::journal::Move;
+use crate::modlist::{key, SEPARATOR};
+use crate::store::{check_name, Store, Wish};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const DEFAULT_REPO: &str = "biennui1998mu/gamma-mods";
+const PEOPLE: &str = "nguoi-choi";
+const FORMAT: u32 = 1;
+/// GitHub refuses single files from 100 MB and pushes from 2 GB.
+const LARGEST_FILE: u64 = 100 * 1024 * 1024;
+const PUSH_SIZE: u64 = 700_000_000;
+const FETCH_SIZE: u64 = 200_000_000;
+
+/// Programs and leftovers. The game does not read them from a mod, and a list from the internet must
+/// never put a program on somebody's PC.
+const LEFT_OUT: &[&str] = &[
+    "exe", "dll", "com", "scr", "msi", "bat", "cmd", "ps1", "vbs", "js", "jar", "lnk", "url", "reg", "hta", "cpl", "sys",
+    "pdb", "mdmp", "dmp", "log", "bak", "tmp", "mohidden", "zip", "7z", "rar", "psd", "pdn", "xcf", "blend", "blend1", "max",
+];
+
+/// Whether a file of a mod, given by its path in the mod, is shared.
+fn shared(rel: &str) -> bool {
+    let lower = rel.to_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or_default();
+    if name.rsplit_once('.').is_some_and(|(_, ext)| LEFT_OUT.contains(&ext)) || name == "desktop.ini" || name == "thumbs.db" {
+        return false;
+    }
+    match lower.split_once('/') {
+        Some((dir, _)) => files::is_game_dir(dir),
+        None => name == "meta.ini" || ["txt", "md"].iter().any(|e| name.ends_with(&format!(".{e}"))) || name.starts_with("licen"),
+    }
+}
+
+/// The lines of a `meta.ini` that say what the mod is, and none that say whose PC it was on.
+pub fn clean_meta(bytes: &[u8]) -> Vec<u8> {
+    const KEPT: &[&str] = &["gamename", "modid", "version", "newestversion", "ignoredversion", "category", "installationfile", "repository", "url", "hascustomurl", "color"];
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::from("[General]\r\n");
+    let mut inside = false;
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        if line.trim_start().starts_with('[') {
+            inside = line.trim().eq_ignore_ascii_case("[general]");
+            continue;
+        }
+        let Some((name, value)) = line.split_once('=').filter(|_| inside) else { continue };
+        if !KEPT.contains(&name.trim().to_lowercase().as_str()) {
+            continue;
+        }
+        let path_like = name.trim().eq_ignore_ascii_case("installationfile");
+        let value = if path_like { value.trim().trim_matches('"').rsplit(['/', '\\']).next().unwrap_or_default() } else { value.trim() };
+        out.push_str(&format!("{}={value}\r\n", name.trim()));
+    }
+    out.into_bytes()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listed {
+    pub name: String,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shared {
+    pub format: u32,
+    pub by: String,
+    /// Seconds since 1970.
+    pub time: u64,
+    pub gamma: String,
+    /// The list from the lowest priority to the highest.
+    pub list: Vec<Listed>,
+    /// Mods whose files are in the repository.
+    pub own: Vec<String>,
+    /// Files GitHub does not take.
+    pub too_big: Vec<String>,
+    pub files: usize,
+    pub bytes: u64,
+    /// G.A.M.M.A. mod to a fingerprint of its configs, to spot differing versions.
+    pub configs: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Player {
+    pub name: String,
+    pub time: u64,
+    pub gamma: String,
+    pub on: usize,
+    pub own: usize,
+    pub bytes: u64,
+}
+
+struct Local {
+    /// As on disk, with `/`.
+    rel: String,
+    sha: String,
+    size: u64,
+}
+
+pub struct Sync {
+    repo: Repo,
+    inst: Instance,
+    cache: Cache,
+}
+
+fn is_settings_mod(name: &str) -> bool {
+    key(name).starts_with("g.a.m.m.a. mcm values")
+}
+
+/// Files of a mod that are shared, without fingerprints yet.
+fn list_files(dir: &Path) -> Result<Vec<(String, Wanted)>> {
+    let mut found = Vec::new();
+    for entry in walkdir::WalkDir::new(dir).follow_links(false).sort_by_file_name() {
+        let entry = entry.explain("Không đọc được thư mục mod.")?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = entry.path().strip_prefix(dir).expect("below the start").to_string_lossy().replace('\\', "/");
+        if shared(&rel) {
+            let wanted = Wanted::new(entry.into_path()).ok_or_else(|| Error::new("Không đọc được file của mod."))?;
+            found.push((rel, wanted));
+        }
+    }
+    Ok(found)
+}
+
+/// One fingerprint for all configs of a mod, the same whichever line ends the files have.
+fn config_print(dir: &Path) -> Option<String> {
+    let mut lines: Vec<String> = walkdir::WalkDir::new(dir.join("gamedata/configs")).into_iter().flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| {
+            let rel = e.path().strip_prefix(dir).ok()?.to_string_lossy().replace('\\', "/").to_lowercase();
+            let fine = [".ltx", ".xml"].iter().any(|x| rel.ends_with(x)) && !rel.ends_with("axr_options.ltx");
+            fine.then(|| Some(format!("{rel} {}\n", hash::of_bytes(&hash::without_cr(&fs::read(e.path()).ok()?))))).flatten()
+        })
+        .collect();
+    lines.sort_unstable();
+    (!lines.is_empty()).then(|| hash::of_bytes(lines.concat().as_bytes())[..12].to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pushed {
+    pub by: String,
+    pub mods: usize,
+    pub files: usize,
+    pub bytes: u64,
+    pub sent_files: usize,
+    pub sent_bytes: u64,
+    pub too_big: Vec<String>,
+    /// Nothing had changed since the last time.
+    pub same: bool,
+}
+
+/// What taking over somebody's list would do, before any of it is done.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub by: String,
+    pub time: u64,
+    pub new_mods: Vec<String>,
+    pub changed_mods: Vec<String>,
+    /// Switched on now and off afterwards.
+    pub off: Vec<String>,
+    /// Off now, on afterwards, new mods not counted.
+    pub on: Vec<String>,
+    pub order: bool,
+    pub download_files: usize,
+    pub download_bytes: u64,
+    /// G.A.M.M.A. mods the other PC uses and this one does not have.
+    pub missing: Vec<String>,
+    /// G.A.M.M.A. mods with other configs than on the other PC.
+    pub differs: Vec<String>,
+    pub too_big: Vec<String>,
+    pub gamma_here: String,
+    pub gamma_there: String,
+    pub nothing: bool,
+}
+
+struct FileStep {
+    folder: String,
+    /// Path of the new file and where it comes from, or none when a file only goes.
+    put: Option<(String, String)>,
+    /// The file as it is on disk now.
+    old: Option<String>,
+}
+
+pub struct Plan {
+    pub preview: Preview,
+    wishes: Vec<Wish>,
+    /// New mods with all their files, and single files of mods that are here.
+    whole: Vec<(String, Vec<(String, String)>)>,
+    steps: Vec<FileStep>,
+    download: Vec<(String, u64)>,
+    /// Files with the wanted content that are on this PC already.
+    here: HashMap<String, PathBuf>,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Bytes free on the drive of a folder, unless Windows does not say.
+fn need_room(dir: &Path, need: u64) -> Result<()> {
+    crate::package::check_room(dir, need)
+}
+
+impl Sync {
+    pub fn open(inst: &Instance, address: &str) -> Result<Self> {
+        let dir = inst.own_dir().join("sync");
+        // Another address is another store.
+        let slug: String = address.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let repo = Repo::open(Git::find(inst)?, &dir.join(format!("{slug}.git")), address)?;
+        Ok(Self { repo, inst: inst.clone(), cache: Cache::open(dir.join("hashes.txt")) })
+    }
+
+    pub fn person(&self, ask: bool) -> Result<Person> {
+        self.repo.person(ask)
+    }
+    pub fn may_push(&self) -> Option<bool> {
+        self.repo.may_push()
+    }
+
+    fn read_list(&self, commit: &str, name: &str, job: &Job) -> Result<(Shared, Vec<TreeFile>)> {
+        let base = format!("{PEOPLE}/{name}/");
+        let tree = self.repo.files(commit, &base)?;
+        let sha = |file: &str| tree.iter().find(|f| f.path == format!("{base}{file}")).map(|f| f.sha.clone());
+        let sha = sha("list.json").ok_or_else(|| Error::new(format!("{name} chưa đẩy xong list nào.")))?;
+        self.repo.fetch_small(std::slice::from_ref(&sha), job)?;
+        let bytes = self.repo.read(std::slice::from_ref(&sha))?.remove(&sha).unwrap_or_default();
+        let list: Shared = serde_json::from_slice(&bytes).explain(format!("List của {name} không đọc được."))?;
+        if list.format != FORMAT {
+            return Err(Error::new(format!("List của {name} do bản app mới hơn tạo ra. Hãy cập nhật app.")));
+        }
+        Ok((list, tree))
+    }
+
+    /// Everyone who has put a list up, the newest first.
+    pub fn players(&self, job: &Job) -> Result<Vec<Player>> {
+        let Some(tip) = self.repo.look(job)? else { return Ok(vec![]) };
+        let mut found = Vec::new();
+        for name in self.repo.folders(&tip, &format!("{PEOPLE}/"))? {
+            // A first upload that was cut off has no list yet.
+            let Ok((list, _)) = self.read_list(&tip, &name, job) else { continue };
+            found.push(Player {
+                on: list.list.iter().filter(|l| l.on && !l.name.ends_with(SEPARATOR)).count(),
+                own: list.own.len(), time: list.time, gamma: list.gamma, bytes: list.bytes, name,
+            });
+        }
+        found.sort_by_key(|p| std::cmp::Reverse(p.time));
+        Ok(found)
+    }
+
+    /// The shared files of the named mods with their fingerprints.
+    fn scan(&mut self, names: &[String], job: &Job) -> Result<BTreeMap<String, Vec<Local>>> {
+        let title = "Đọc file mod";
+        let mut listed = Vec::new();
+        for name in names {
+            for (rel, wanted) in list_files(&self.inst.mod_dir(name))? {
+                listed.push((name.clone(), rel, wanted));
+            }
+        }
+        let wanted: Vec<Wanted> = listed.iter().map(|(_, _, w)| w.clone()).collect();
+        let shas = self.cache.of_all(&wanted, job, title)?;
+        let mut found: BTreeMap<String, Vec<Local>> = names.iter().map(|n| (n.clone(), vec![])).collect();
+        for ((name, rel, wanted), sha) in listed.into_iter().zip(shas) {
+            let (sha, size) = if rel.eq_ignore_ascii_case("meta.ini") {
+                let clean = clean_meta(&fs::read(&wanted.path).explain("Không đọc được meta.ini.")?);
+                (hash::of_bytes(&clean), clean.len() as u64)
+            } else {
+                (sha, wanted.size)
+            };
+            found.get_mut(&name).expect("listed").push(Local { rel, sha, size });
+        }
+        Ok(found)
+    }
+
+    fn prints(&self, names: &[String]) -> BTreeMap<String, String> {
+        names.par_iter().filter(|n| !is_settings_mod(n))
+            .filter_map(|n| Some((n.clone(), config_print(&self.inst.mod_dir(n))?))).collect()
+    }
+
+    /// Puts this PC's list and own mods up, in the folder of whoever is signed in.
+    pub fn push(&mut self, store: &Lines, job: &Job) -> Result<Pushed> {
+        let person = self.repo.person(false)?;
+        let me = format!("{PEOPLE}/{}", person.login);
+        let gamma = crate::gamma::names(&self.inst)?;
+        let active: Vec<String> = store.0.iter().filter(|l| l.on && !l.name.ends_with(SEPARATOR)).map(|l| l.name.clone()).collect();
+        let (theirs, mine): (Vec<String>, Vec<String>) = active.into_iter().partition(|n| gamma.contains(&key(n)));
+        if let Some(bad) = mine.iter().find(|n| check_name(n).ok().as_ref() != Some(*n)) {
+            return Err(Error::new(format!("Tên mod \"{bad}\" có ký tự lạ nên không đẩy lên được. Hãy đổi tên nó.")));
+        }
+        job.say(format!("{} mod tự thêm đang bật, đẩy vào {me}", mine.len()));
+        let scan = self.scan(&mine, job)?;
+        job.step("So với bản trên GitHub", 0, 0);
+        let configs = self.prints(&theirs);
+
+        let mut too_big = Vec::new();
+        let mut tree = Vec::new();
+        let mut places: HashMap<String, (PathBuf, u64, bool)> = HashMap::new();
+        let (mut count, mut bytes) = (0, 0);
+        let mut listing = String::new();
+        for (name, files) in &scan {
+            for file in files {
+                if file.size >= LARGEST_FILE {
+                    job.log(Tone::Bad, format!("GitHub không nhận file từ 100 MB: {name}/{}", file.rel));
+                    too_big.push(format!("{name}/{}", file.rel));
+                    continue;
+                }
+                count += 1;
+                bytes += file.size;
+                listing.push_str(&format!("{} {} {name}/{}\n", file.size, file.sha, file.rel));
+                tree.push(TreeFile { path: format!("{me}/mods/{name}/{}", file.rel), sha: file.sha.clone() });
+                let meta = file.rel.eq_ignore_ascii_case("meta.ini");
+                places.insert(file.sha.clone(), (self.inst.mod_dir(name).join(&file.rel), file.size, meta));
+            }
+        }
+        let mut list = Shared {
+            format: FORMAT, by: person.login.clone(), time: now(), gamma: crate::gamma::state_name(&self.inst),
+            list: store.0.clone(), own: mine.clone(), too_big: too_big.clone(), files: count, bytes, configs,
+        };
+
+        let mut sent: (usize, u64) = (0, 0);
+        for _ in 0..8 {
+            let tip = self.repo.look(job)?;
+            let there = match &tip {
+                Some(tip) => self.repo.files(tip, "")?,
+                None => vec![],
+            };
+            let known = crate::git::known(&there);
+            let mut missing: Vec<(&String, &(PathBuf, u64, bool))> = places.iter().filter(|(sha, _)| !known.contains(sha.as_str())).collect();
+            missing.sort_by(|a, b| a.1.0.cmp(&b.1.0));
+
+            // Files first, on the side; the finished list then only points at them. Until that last
+            // step everybody still sees the previous list whole.
+            let groups = crate::git::split(&missing, PUSH_SIZE, |(_, (_, size, _))| *size);
+            if !groups.is_empty() {
+                let total: u64 = missing.iter().map(|(_, (_, size, _))| size).sum();
+                job.say(format!("{} file mới, {:.1} MB, chia {} phần", missing.len(), total as f64 / 1e6, groups.len()));
+                let mut done = 0u64;
+                let mut lost = false;
+                let mut at = tip.clone();
+                for (i, part) in groups.iter().enumerate() {
+                    let title = "Đẩy file mod lên GitHub";
+                    let change = self.repo.change(&person)?;
+                    let sources = part.iter().map(|(sha, (path, _, meta))| {
+                        let source = if *meta {
+                            Source::Bytes(clean_meta(&fs::read(path).explain("Không đọc được meta.ini.")?))
+                        } else {
+                            Source::File(path.clone())
+                        };
+                        Ok(((*sha).clone(), source))
+                    }).collect::<Result<Vec<_>>>()?;
+                    let size: u64 = part.iter().map(|(_, (_, size, _))| size).sum();
+                    job.say(format!("Phần {}/{}: nén {:.1} MB", i + 1, groups.len(), size as f64 / 1e6));
+                    let mut packed = 0;
+                    // Packing is the quick half, so it moves the bar a third of the way.
+                    change.add(&sources, job, |n| { packed += n; job.step(title, done + packed / 3, total) })?;
+                    let put: Vec<TreeFile> = part.iter().map(|(sha, _)| TreeFile { path: format!("{me}/dang-tai/{sha}"), sha: (*sha).clone() }).collect();
+                    let commit = change.commit(at.as_deref(), &[], &put, &format!("sync({}): phần {}/{}", person.login, i + 1, groups.len()), job)?;
+                    if !change.push(&commit, job)? {
+                        lost = true;
+                        break;
+                    }
+                    drop(change);
+                    done += size;
+                    sent.0 += part.len();
+                    sent.1 += size;
+                    job.step(title, done, total);
+                    at = self.repo.look(job)?;
+                }
+                if lost {
+                    job.say("Có người vừa đẩy lên trước, làm lại trên bản mới nhất.");
+                }
+                // Look again: the state to build the last step on is the one just made.
+                continue;
+            }
+
+            // Everything is up there. Put the folder together.
+            if let (Some(tip), true) = (&tip, sent.0 == 0) {
+                if let Ok((old, old_tree)) = self.read_list(tip, &person.login, job) {
+                    let paths = |files: &[TreeFile]| files.iter().map(|f| (f.path.clone(), f.sha.clone())).collect::<HashSet<_>>();
+                    let old_mods: Vec<TreeFile> = old_tree.into_iter().filter(|f| f.path.starts_with(&format!("{me}/mods/"))).collect();
+                    list.time = old.time;
+                    let same = serde_json::to_string(&old).ok() == serde_json::to_string(&list).ok();
+                    if same && paths(&old_mods) == paths(&tree) {
+                        job.log(Tone::Good, "Trên GitHub đã đúng bản này, không có gì mới để đẩy.");
+                        return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: 0, sent_bytes: 0, too_big, same: true });
+                    }
+                    list.time = now();
+                }
+            }
+            let change = self.repo.change(&person)?;
+            let mut put = tree.clone();
+            let mut texts = vec![
+                (format!("{me}/list.json"), serde_json::to_vec_pretty(&list).explain("Không ghi được list.")?),
+                (format!("{me}/files.txt"), listing.clone().into_bytes()),
+                (format!("{me}/modlist.txt"), readable(&list).into_bytes()),
+            ];
+            if !there.iter().any(|f| f.path == "README.md") {
+                texts.push(("README.md".into(), README.as_bytes().to_vec()));
+            }
+            let mut sources = Vec::new();
+            for (path, text) in texts {
+                let sha = hash::of_bytes(&text);
+                put.push(TreeFile { path, sha: sha.clone() });
+                sources.push((sha, Source::Bytes(text)));
+            }
+            change.add(&sources, job, |_| {})?;
+            let message = format!("sync({}): {} mod tự thêm, {count} file", person.login, mine.len());
+            let commit = change.commit(tip.as_deref(), std::slice::from_ref(&me), &put, &message, job)?;
+            if change.push(&commit, job)? {
+                drop(change);
+                self.repo.look(job)?;
+                job.log(Tone::Good, format!("Đã đẩy lên main, thư mục {me}."));
+                return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: sent.0, sent_bytes: sent.1, too_big, same: false });
+            }
+            job.say("Có người vừa đẩy lên trước, làm lại trên bản mới nhất.");
+        }
+        Err(Error::new("Có người khác đẩy lên liên tục nên chưa xong. Hãy bấm đồng bộ lại."))
+    }
+
+    /// Works out what taking over the list of `name` means here. Changes nothing.
+    pub fn plan(&mut self, store: &Lines, name: &str, job: &Job) -> Result<Plan> {
+        let tip = self.repo.look(job)?.ok_or_else(|| Error::new("Trên GitHub chưa có list nào."))?;
+        let (list, tree) = self.read_list(&tip, name, job)?;
+        let base = format!("{PEOPLE}/{name}/");
+        let refuse = |what: &str| Error::with(format!("List của {name} có tên không hợp lệ nên app không lấy."), what);
+
+        let sizes = tree.iter().find(|f| f.path == format!("{base}files.txt")).ok_or_else(|| refuse("files.txt"))?.sha.clone();
+        self.repo.fetch_small(std::slice::from_ref(&sizes), job)?;
+        let text = self.repo.read(std::slice::from_ref(&sizes))?.remove(&sizes).unwrap_or_default();
+        let sizes: HashMap<String, u64> = String::from_utf8_lossy(&text).lines().filter_map(|l| {
+            let mut parts = l.splitn(3, ' ');
+            let size = parts.next()?.parse().ok()?;
+            Some((parts.next()?.to_string(), size))
+        }).collect();
+
+        // What the other side sent is checked like an archive from the internet.
+        for own in &list.own {
+            if check_name(own).ok().as_ref() != Some(own) {
+                return Err(refuse(own));
+            }
+        }
+        let own: HashMap<String, &String> = list.own.iter().map(|n| (key(n), n)).collect();
+        let mut wanted: BTreeMap<&String, Vec<(String, String)>> = list.own.iter().map(|n| (n, vec![])).collect();
+        let mods = format!("{base}mods/");
+        for file in &tree {
+            let Some(rest) = file.path.strip_prefix(&mods) else { continue };
+            let (folder, rel) = rest.split_once('/').ok_or_else(|| refuse(rest))?;
+            let exact = safe_path(rel).is_some_and(|p| p.to_string_lossy().replace('\\', "/") == rel);
+            if !exact || !shared(rel) {
+                return Err(refuse(rest));
+            }
+            let Some(folder) = own.get(&key(folder)) else { continue };
+            wanted.get_mut(folder).expect("listed").push((rel.to_string(), file.sha.clone()));
+        }
+
+        let here: HashMap<String, &Listed> = store.0.iter().map(|l| (key(&l.name), l)).collect();
+        let inst = self.inst.clone();
+        let folder_of = |name: &str| here.get(&key(name)).map(|l| l.name.clone()).filter(|n| inst.mod_dir(n).is_dir());
+        let present: Vec<String> = list.own.iter().filter_map(|n| folder_of(n)).collect();
+        let mut local = self.scan(&present, job)?;
+
+        let mut plan = Plan { preview: Preview { by: name.into(), time: list.time, too_big: list.too_big.clone(), ..Preview::default() }, wishes: vec![], whole: vec![], steps: vec![], download: vec![], here: HashMap::new() };
+        for (folder, files) in &local {
+            for file in files.iter().filter(|f| !f.rel.eq_ignore_ascii_case("meta.ini")) {
+                plan.here.insert(file.sha.clone(), self.inst.mod_dir(folder).join(&file.rel));
+            }
+        }
+        let mut need: BTreeMap<String, u64> = BTreeMap::new();
+        for (name, files) in wanted {
+            let mut want = |sha: &String| {
+                if !plan.here.contains_key(sha) {
+                    need.insert(sha.clone(), sizes.get(sha).copied().unwrap_or(0));
+                }
+            };
+            let Some(folder) = folder_of(name) else {
+                files.iter().for_each(|(_, sha)| want(sha));
+                plan.preview.new_mods.push(name.clone());
+                plan.whole.push((name.clone(), files));
+                continue;
+            };
+            let mut old: HashMap<String, Local> = local.remove(&folder).unwrap_or_default().into_iter().map(|f| (f.rel.to_lowercase(), f)).collect();
+            let before = plan.steps.len();
+            for (rel, sha) in files {
+                match old.remove(&rel.to_lowercase()) {
+                    Some(file) if file.sha == sha => {}
+                    file => {
+                        want(&sha);
+                        plan.steps.push(FileStep { folder: folder.clone(), put: Some((rel, sha)), old: file.map(|f| f.rel) });
+                    }
+                }
+            }
+            let missing_there = |f: &Local| list.too_big.iter().any(|t| key(t) == key(&format!("{name}/{}", f.rel)));
+            for file in old.into_values().filter(|f| !missing_there(f)) {
+                plan.steps.push(FileStep { folder: folder.clone(), put: None, old: Some(file.rel) });
+            }
+            if plan.steps.len() > before {
+                plan.preview.changed_mods.push(folder);
+            }
+        }
+        plan.preview.download_files = need.len();
+        plan.preview.download_bytes = need.values().sum();
+        plan.download = need.into_iter().collect();
+
+        // The list: theirs, as far as the mods are here or come along.
+        for line in &list.list {
+            let group = line.name.ends_with(SEPARATOR);
+            let known = here.contains_key(&key(&line.name));
+            if !known && !own.contains_key(&key(&line.name)) {
+                if group && check_name(line.name.trim_end_matches(SEPARATOR)).is_ok() {
+                    plan.wishes.push(Wish { name: line.name.clone(), on: false });
+                } else if line.on {
+                    plan.preview.missing.push(line.name.clone());
+                }
+                continue;
+            }
+            plan.wishes.push(Wish { name: line.name.clone(), on: line.on });
+        }
+        let after: HashMap<String, bool> = plan.wishes.iter().map(|w| (key(&w.name), w.on)).collect();
+        for line in store.0.iter().filter(|l| !l.name.ends_with(SEPARATOR)) {
+            match (line.on, after.get(&key(&line.name)).copied().unwrap_or(false)) {
+                (true, false) => plan.preview.off.push(line.name.clone()),
+                (false, true) => plan.preview.on.push(line.name.clone()),
+                _ => {}
+            }
+        }
+        let order = |names: Vec<String>, other: &HashSet<String>| names.into_iter().filter(|n| other.contains(n)).collect::<Vec<_>>();
+        let (mine, theirs): (Vec<String>, Vec<String>) = (store.0.iter().map(|l| key(&l.name)).collect(), plan.wishes.iter().map(|w| key(&w.name)).collect());
+        let (a, b): (HashSet<String>, HashSet<String>) = (mine.iter().cloned().collect(), theirs.iter().cloned().collect());
+        plan.preview.order = order(mine, &b) != order(theirs, &a);
+
+        let common: Vec<String> = list.configs.keys().filter_map(|n| folder_of(n)).collect();
+        let prints: HashMap<String, String> = self.prints(&common).into_iter().map(|(n, p)| (key(&n), p)).collect();
+        plan.preview.differs = list.configs.iter()
+            .filter(|(n, print)| here.contains_key(&key(n)) && prints.get(&key(n)) != Some(print))
+            .map(|(n, _)| n.clone()).collect();
+        plan.preview.gamma_here = crate::gamma::state_name(&self.inst);
+        plan.preview.gamma_there = list.gamma;
+        let p = &mut plan.preview;
+        p.nothing = p.new_mods.is_empty() && p.changed_mods.is_empty() && p.off.is_empty() && p.on.is_empty() && !p.order;
+        Ok(plan)
+    }
+
+    fn blobs(&self) -> PathBuf {
+        self.inst.own_dir().join("sync/files")
+    }
+
+    /// Downloads what the plan needs. Can be cut off and called again.
+    pub fn fetch(&self, plan: &Plan, job: &Job) -> Result<()> {
+        // Everything is on disk twice for a moment: packed and unpacked.
+        need_room(&self.inst.own_dir(), plan.preview.download_bytes + FETCH_SIZE)?;
+        self.repo.download(&plan.download, &self.blobs(), FETCH_SIZE, job)
+    }
+
+    /// Puts the downloaded files and the list in place, as one step that can be taken back.
+    pub fn apply(&self, store: &mut Store, plan: &Plan, job: &Job) -> Result<()> {
+        store.prepare()?;
+        job.step("Lắp vào GAMMA", 0, 0);
+        let id = store.next_id();
+        let ready = store.ready_dir(id);
+        let result = self.put_together(&ready, id, plan, job).and_then(|mut moves| {
+            for wish in plan.wishes.iter().filter(|w| w.name.ends_with(SEPARATOR) && !self.inst.mod_dir(&w.name).exists()) {
+                fs::create_dir_all(ready.join(&wish.name)).explain("Không tạo được thư mục cho nhóm.")?;
+                moves.push(Move { from: format!(".aez/ready/{id}/{}", wish.name), to: format!("mods/{}", wish.name) });
+            }
+            store.take_over(id, format!("Lấy list của {}", plan.preview.by), moves, &plan.wishes)
+        });
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&ready);
+            return result;
+        }
+        let _ = fs::remove_dir_all(self.blobs());
+        job.log(Tone::Good, format!("Đã lắp xong list của {}.", plan.preview.by));
+        Ok(())
+    }
+
+    fn put_together(&self, ready: &Path, id: u64, plan: &Plan, job: &Job) -> Result<Vec<Move>> {
+        // The first use takes a hard link, which costs nothing; the downloads folder is emptied
+        // afterwards. A second use is a copy, so that no two files of the game are one on disk.
+        let used = std::cell::RefCell::new(HashSet::new());
+        let place = |sha: &str, to: &Path| -> Result<()> {
+            fs::create_dir_all(to.parent().expect("has a parent")).explain("Không tạo được thư mục tạm.")?;
+            let blob = self.blobs().join(sha);
+            if blob.is_file() {
+                let first = used.borrow_mut().insert(sha.to_string());
+                let linked = first && fs::hard_link(&blob, to).is_ok();
+                return if linked { Ok(()) } else { fs::copy(&blob, to).map(|_| ()) }.explain("Không chép được file. Ổ đĩa có thể đã đầy.");
+            }
+            let from = plan.here.get(sha).ok_or_else(|| Error::new("Thiếu file vừa tải. Hãy lấy list lại."))?;
+            fs::copy(from, to).explain("Không chép được file. Ổ đĩa có thể đã đầy.")?;
+            if hash::of_file(to)? != sha {
+                return Err(Error::new("Có mod vừa thay đổi. Hãy lấy list lại."));
+            }
+            Ok(())
+        };
+        fs::create_dir_all(ready).explain("Không tạo được thư mục tạm.")?;
+        let mut moves = Vec::new();
+        for (name, files) in &plan.whole {
+            job.check()?;
+            for (rel, sha) in files {
+                place(sha, &ready.join(name).join(rel))?;
+            }
+            // Not in the list, yet something stands there, for example an empty shell.
+            if self.inst.mod_dir(name).exists() {
+                moves.push(Move { from: format!("mods/{name}"), to: format!(".aez/trash/{id}/{name}") });
+            }
+            fs::create_dir_all(ready.join(name)).explain("Không tạo được thư mục tạm.")?;
+            moves.push(Move { from: format!(".aez/ready/{id}/{name}"), to: format!("mods/{name}") });
+        }
+        for step in &plan.steps {
+            if let Some(old) = &step.old {
+                moves.push(Move { from: format!("mods/{}/{old}", step.folder), to: format!(".aez/trash/{id}/{}/{old}", step.folder) });
+            }
+            if let Some((rel, sha)) = &step.put {
+                place(sha, &ready.join(&step.folder).join(rel))?;
+                moves.push(Move { from: format!(".aez/ready/{id}/{}/{rel}", step.folder), to: format!("mods/{}/{rel}", step.folder) });
+            }
+        }
+        Ok(moves)
+    }
+}
+
+/// The list as it is on screen, taken once so the store is free while the long work goes on.
+pub struct Lines(pub Vec<Listed>);
+
+impl Lines {
+    pub fn of(store: &Store) -> Self {
+        let lines = store.lines().into_iter().filter(|l| l.kind != crate::store::Kind::Fixed);
+        Self(lines.map(|l| Listed { on: l.on, name: l.name }).collect())
+    }
+}
+
+fn readable(list: &Shared) -> String {
+    let mut text = format!("# List của {}, {} mod đang bật. Dòng dưới nạp sau và thắng.\n", list.by, list.list.iter().filter(|l| l.on).count());
+    for line in &list.list {
+        match line.name.strip_suffix(SEPARATOR) {
+            Some(title) => text.push_str(&format!("\n== {title}\n")),
+            None => text.push_str(&format!("{} {}\n", if line.on { "+" } else { "-" }, line.name)),
+        }
+    }
+    text
+}
+
+const README: &str = "# Mod của anh em\n\nAnh Em Zone Launcher ghi repo này. Mỗi người một thư mục trong `nguoi-choi/`:\n\n- `list.json`: danh sách mod, thứ tự, bật/tắt\n- `modlist.txt`: cũng danh sách đó, để người đọc\n- `mods/`: file của các mod tự thêm (mod có sẵn trong G.A.M.M.A. không nằm ở đây)\n\nMuốn dùng list của ai: mở app, vào Đồng bộ, chọn tên người đó. Mod thuộc về tác giả của chúng; nguồn ghi trong `meta.ini` của từng mod.\n";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleans_what_points_at_a_pc() {
+        let meta = "[General]\nversion=1.5\ninstallationFile=C:/Users/An/Downloads/x.zip\nnotes=mine\nurl=https://a.b\n[installedFiles]\nsize=1\nversion=9\n";
+        assert_eq!(String::from_utf8(clean_meta(meta.as_bytes())).unwrap(), "[General]\r\nversion=1.5\r\ninstallationFile=x.zip\r\nurl=https://a.b\r\n");
+        let twice = clean_meta(&clean_meta(meta.as_bytes()));
+        assert_eq!(twice, clean_meta(meta.as_bytes()));
+        assert!(!String::from_utf8(clean_meta(b"[General]\ninstallationFile=\"D:\\\\OneDrive\\\\An\\\\y.7z\"\n")).unwrap().contains("An"));
+    }
+
+    #[test]
+    fn shares_game_files_only() {
+        for yes in ["gamedata/configs/a.ltx", "meta.ini", "Credits.txt", "LICENSE", "db/mods/x.db0", "Gamedata/x.pe"] {
+            assert!(shared(yes), "{yes}");
+        }
+        for no in ["gamedata/x.exe", "bin/evil.DLL", "gamedata/a.ltx.mohidden", "fomod/ModuleConfig.xml", "run.bat", "gamedata/t.7z", "x.png"] {
+            assert!(!shared(no), "{no}");
+        }
+    }
+}

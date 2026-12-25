@@ -158,6 +158,38 @@ impl ModList {
         Ok(())
     }
 
+    /// Takes the order and the switches of `wishes`, given as on screen, adding lines that are new.
+    /// Lines `wishes` does not name stay right above what they stood above.
+    pub fn follow(&mut self, wishes: &[crate::store::Wish], others_off: bool) {
+        let shown: Vec<Entry> = self.entries.drain(..).rev().collect();
+        let mut old: std::collections::HashMap<String, Entry> = shown.iter().map(|e| (key(&e.name), e.clone())).collect();
+        let mut result: Vec<Entry> = Vec::with_capacity(shown.len());
+        let mut placed: HashSet<String> = HashSet::new();
+        for wish in wishes {
+            if !placed.insert(key(&wish.name)) {
+                continue;
+            }
+            let mut entry = old.remove(&key(&wish.name)).unwrap_or_else(|| Entry::new(wish.name.clone(), false));
+            if entry.mark != Mark::Fixed && !entry.is_separator() {
+                entry.mark = if wish.on { Mark::On } else { Mark::Off };
+            }
+            result.push(entry);
+        }
+        let mut below: Option<String> = None;
+        for mut entry in shown.into_iter().rev() {
+            let name = key(&entry.name);
+            if !placed.contains(&name) {
+                if others_off && entry.mark == Mark::On && !entry.is_separator() {
+                    entry.mark = Mark::Off;
+                }
+                let at = below.as_ref().and_then(|b| result.iter().position(|e| key(&e.name) == *b)).unwrap_or(result.len());
+                result.insert(at, entry);
+            }
+            below = Some(name);
+        }
+        self.entries = result.into_iter().rev().collect();
+    }
+
     /// Adds a line at the end of the screen, where it wins over everything above it.
     pub fn add_last(&mut self, entry: Entry) {
         self.entries.insert(0, entry);

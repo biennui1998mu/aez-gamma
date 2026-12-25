@@ -40,6 +40,13 @@ pub struct Line {
     pub missing: bool,
 }
 
+/// A line another list asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wish {
+    pub name: String,
+    pub on: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Trouble {
@@ -348,6 +355,17 @@ impl Store {
         })
     }
 
+    /// Puts prepared files in and makes the list the one asked for. Lines nobody asked for keep
+    /// their neighbours and are switched off.
+    pub fn take_over(&mut self, id: u64, label: String, moves: Vec<Move>, wishes: &[Wish]) -> Result<()> {
+        self.change(id, label, moves, |list| { list.follow(wishes, true); Ok(()) })
+    }
+
+    /// The same for a list that was worked out from this one, so it names every line.
+    pub fn replace_list(&mut self, id: u64, label: String, moves: Vec<Move>, wishes: &[Wish]) -> Result<()> {
+        self.change(id, label, moves, |list| { list.follow(wishes, false); Ok(()) })
+    }
+
     pub fn undo(&mut self) -> Result<Option<String>> {
         self.prepare()?;
         let label = self.journal.undo();
@@ -394,11 +412,17 @@ impl Store {
         Conflicts::scan(&self.inst.mods_dir(), self.active())
     }
 
+    /// An update also puts files of the game folder aside, on that folder's drive.
+    fn old_copies_dirs(&self) -> [PathBuf; 4] {
+        let (own, game) = (self.inst.own_dir(), self.inst.game_dir.join(".aez"));
+        [own.join("trash"), own.join("ready"), game.join("trash"), game.join("ready")]
+    }
+
     /// Bytes held by old copies that undo still needs.
     pub fn old_copies_size(&self) -> u64 {
-        ["trash", "ready"]
-            .iter()
-            .flat_map(|d| walkdir::WalkDir::new(self.inst.own_dir().join(d)).into_iter().flatten())
+        self.old_copies_dirs()
+            .into_iter()
+            .flat_map(|d| walkdir::WalkDir::new(d).into_iter().flatten())
             .filter_map(|e| e.metadata().ok().filter(|m| m.is_file()).map(|m| m.len()))
             .sum()
     }
@@ -407,8 +431,7 @@ impl Store {
     pub fn delete_old_copies(&mut self) -> Result<()> {
         self.prepare()?;
         self.journal.forget()?;
-        for dir in ["trash", "ready"] {
-            let dir = self.inst.own_dir().join(dir);
+        for dir in self.old_copies_dirs() {
             if dir.exists() {
                 fs::remove_dir_all(&dir).explain("Chưa xóa hết được bản cũ.")?;
             }

@@ -4,6 +4,7 @@
 //! before the first rename. If the app dies halfway, the next start puts everything back.
 use crate::error::{Error, Explain, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -66,8 +67,22 @@ fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
 }
 
 /// Paths as Windows compares them.
-fn same(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+fn plain(path: &str) -> String {
+    path.replace('\\', "/").to_lowercase()
+}
+
+/// For every step the first earlier one that starts where it ends, and whether an earlier one ends
+/// where it starts. An update has thousands of steps, so this is one walk over them.
+fn earlier(moves: &[Move]) -> Vec<(Option<usize>, bool)> {
+    let mut starts: HashMap<String, usize> = HashMap::new();
+    let mut ends: HashSet<String> = HashSet::new();
+    moves.iter().enumerate().map(|(i, step)| {
+        let (from, to) = (plain(&step.from), plain(&step.to));
+        let found = (starts.get(&to).copied(), ends.contains(&from));
+        starts.entry(from).or_insert(i);
+        ends.insert(to);
+        found
+    }).collect()
 }
 
 /// Virus scanners hold new files for a moment, so a refused rename is worth another try.
@@ -189,11 +204,12 @@ impl Journal {
     }
 
     fn put_back(&self, moves: &[Move]) -> Result<()> {
+        let earlier = earlier(moves);
         for (i, step) in moves.iter().enumerate().rev() {
             let (from, to) = (self.root.join(&step.from), self.root.join(&step.to));
             // A step that needed an earlier one to make room cannot have run unless that one did.
             // Without this look, what stands at `to` could be the folder that was there all along.
-            let made_room = moves[..i].iter().find(|m| same(&m.from, &step.to) && !same(&m.to, &step.from));
+            let made_room = earlier[i].0.map(|at| &moves[at]).filter(|m| plain(&m.to) != plain(&step.from));
             if made_room.is_some_and(|m| !self.root.join(&m.to).exists()) {
                 continue;
             }
@@ -209,14 +225,12 @@ impl Journal {
     fn carry_out(&mut self, change: &Change, back: bool, record: impl FnOnce(&mut Saved)) -> Result<()> {
         let (moves, _, goal) = self.steps(change, back);
         let goal = self.kept_list(&goal)?;
-        for (i, step) in moves.iter().enumerate() {
+        for (step, (makes_room, on_the_way)) in moves.iter().zip(earlier(&moves)) {
             // A folder can be moved twice; then the second start appears on the way.
-            let on_the_way = moves[..i].iter().any(|m| m.to == step.from);
             if !on_the_way && !self.root.join(&step.from).exists() {
                 return Err(Error::new(format!("Không còn thấy thư mục {}, nên chưa đổi gì.", step.from)));
             }
-            let makes_room = moves[..i].iter().any(|m| same(&m.from, &step.to));
-            if !makes_room && self.root.join(&step.to).exists() {
+            if makes_room.is_none() && self.root.join(&step.to).exists() {
                 return Err(Error::new(format!("Đã có sẵn thư mục {}, nên chưa đổi gì.", step.to)));
             }
         }

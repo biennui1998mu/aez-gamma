@@ -184,7 +184,7 @@ fn place_folder(from: &Path, to: &Path, linked: &mut Linked) -> Result<()> {
     Ok(())
 }
 
-fn check_room(work: &Path, size: u64) -> Result<()> {
+pub(crate) fn check_room(work: &Path, size: u64) -> Result<()> {
     // Leave some room: the game and Windows need it too.
     if free_space(work).is_some_and(|free| free < size.saturating_add(512 * 1024 * 1024)) {
         return Err(Error::new(format!("Ổ đĩa không đủ chỗ. Mod này cần {:.1} GB.", size as f64 / 1e9)));

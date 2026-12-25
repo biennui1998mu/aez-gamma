@@ -1,0 +1,871 @@
+//! Updating G.A.M.M.A. itself without losing what the player changed.
+//!
+//! The G.A.M.M.A. Launcher keeps three clones: the definition (its own mods, patches for the game
+//! and the list), large files, and the Gunslinger guns. The commit they stand at is what is
+//! installed. An update is the difference to the newest commit, plus the lines of the download list
+//! that changed. What the player altered is found by comparing with the installed commit.
+use crate::archive::{safe_path, SevenZip};
+use crate::error::{Error, Explain, Result};
+use crate::files::has_content;
+use crate::git::{Git, Repo, TreeFile};
+use crate::hash;
+use crate::instance::Instance;
+use crate::job::{Job, Tone};
+use crate::journal::Move;
+use crate::modlist::{key, ModList, SEPARATOR};
+use crate::store::{Store, Wish};
+use crate::sync::Lines;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const LIST_ADDRESS: &str = "https://stalker-gamma.com/api/client/v1/mods/list";
+const DEFINITION: &str = "Stalker_GAMMA";
+/// From the one that gives way to the one that wins.
+const CLONES: [&str; 3] = ["gamma_large_files_v2", "teivaz_anomaly_gunslinger", DEFINITION];
+const GUNSLINGER: &str = "312- Gunslinger Guns for Anomaly - Teivazcz & Gunslinger Team";
+const LIST_IN_REPO: &str = "G.A.M.M.A/modpack_data/modlist.txt";
+const DOWNLOADS_IN_REPO: &str = "G.A.M.M.A/modpack_data/modpack_maker_list.txt";
+const NEWEST: &str = "refs/aez/new";
+const STATE: &str = ".aez/gamma.json";
+const INSTALLED_LIST: &str = ".Grok's Modpack Installer/mods.txt";
+
+/// A line of the download list. Its number is part of the mod's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub number: usize,
+    line: String,
+    pub url: String,
+    dirs: Vec<String>,
+    author: String,
+    pub title: String,
+    page: String,
+    file: String,
+    md5: String,
+}
+
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.trim_start_matches('\u{feff}').lines().map(str::trim_end).filter(|l| !l.trim().is_empty())
+}
+
+pub fn rows(text: &str) -> Vec<Row> {
+    lines(text).enumerate().filter_map(|(i, line)| {
+        let cells: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let cell = |n: usize| cells.get(n).copied().unwrap_or_default().to_string();
+        // A line with a single cell names a group.
+        if cells.len() < 4 || !cell(0).starts_with("http") {
+            return None;
+        }
+        let mut dirs: Vec<String> = Vec::new();
+        for dir in cell(1).split(':').map(str::trim).filter(|d| !d.is_empty() && *d != "0") {
+            if !dirs.iter().any(|d| d == dir) {
+                dirs.push(dir.to_string());
+            }
+        }
+        Some(Row {
+            number: i + 1, line: line.to_string(), url: cell(0), dirs, author: cell(2), title: cell(3), page: cell(4),
+            file: cell(5), md5: cell(6).to_lowercase(),
+        })
+    }).collect()
+}
+
+impl Row {
+    pub fn folder(&self) -> String {
+        format!("{}- {} {}", self.number, self.title, self.author).trim().to_string()
+    }
+    fn same_mod(&self, other: &Row) -> bool {
+        key(&self.title) == key(&other.title) && key(&self.author) == key(&other.author)
+    }
+    /// Whether both lines install the same files.
+    fn same_files(&self, other: &Row) -> bool {
+        self.url == other.url && self.dirs == other.dirs && (self.md5 == other.md5 || self.md5.is_empty() || other.md5.is_empty())
+    }
+    pub fn from_moddb(&self) -> bool {
+        let host = self.url.split('/').nth(2).unwrap_or_default();
+        host == "moddb.com" || host.ends_with(".moddb.com")
+    }
+    /// The name the archive gets in `downloads`.
+    fn archive(&self) -> String {
+        let name = if self.file.is_empty() { self.url.rsplit('/').next().unwrap_or_default().to_string() } else { self.file.clone() };
+        let name: String = name.chars().filter(|c| !"<>:\"/\\|?*".contains(*c) && !c.is_control()).collect();
+        // Many archives on GitHub are all called `main.zip`.
+        if self.file.is_empty() { format!("aez-{}-{name}", self.number) } else { name }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct State {
+    /// The commit whose files are installed, for each clone.
+    applied: BTreeMap<String, String>,
+    /// Where the clone stood then. When it has moved, the G.A.M.M.A. Launcher ran after this app.
+    heads: BTreeMap<String, String>,
+}
+
+struct Clones {
+    repos: BTreeMap<&'static str, Repo>,
+    applied: BTreeMap<&'static str, String>,
+    heads: BTreeMap<String, String>,
+}
+
+impl Clones {
+    fn open(inst: &Instance) -> Result<Self> {
+        let git = Git::find(inst)?;
+        let state: State = fs::read(inst.root.join(STATE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut all = Self { repos: BTreeMap::new(), applied: BTreeMap::new(), heads: BTreeMap::new() };
+        for name in CLONES {
+            let dir = inst.installer_dir().join("resources").join(name);
+            if !dir.join(".git").exists() {
+                return Err(Error::new("Chưa thấy dữ liệu của GAMMA Launcher trên máy này. Hãy mở nó và cài GAMMA một lần, sau đó app cập nhật được."));
+            }
+            let repo = Repo::of_others(git.clone(), &dir);
+            let head = repo.ask(&["rev-parse", "HEAD"])?.trim().to_string();
+            let ours = state.applied.get(name).filter(|_| state.heads.get(name) == Some(&head));
+            all.applied.insert(name, ours.cloned().unwrap_or_else(|| head.clone()));
+            all.heads.insert(name.to_string(), head);
+            all.repos.insert(name, repo);
+        }
+        Ok(all)
+    }
+
+    fn file(&self, commit: &str, path: &str) -> Result<String> {
+        self.repos[DEFINITION].ask(&["cat-file", "blob", &format!("{commit}:{path}")])
+    }
+}
+
+fn day(repo: &Repo, commit: &str) -> String {
+    let text = repo.ask(&["show", "-s", "--format=%cs %h", commit]).unwrap_or_default();
+    match text.trim().split_once(' ').and_then(|(date, hash)| Some((date.splitn(3, '-').collect::<Vec<_>>(), hash.get(..7)?))) {
+        Some((date, hash)) if date.len() == 3 => format!("{}/{}/{} ({hash})", date[2], date[1], date[0]),
+        _ => String::new(),
+    }
+}
+
+/// The installed state in words: the day and the short name of its commit.
+pub fn state_name(inst: &Instance) -> String {
+    let known = Clones::open(inst).map(|c| day(&c.repos[DEFINITION], &c.applied[DEFINITION])).unwrap_or_default();
+    if known.is_empty() { inst.gamma_version().unwrap_or_default() } else { known }
+}
+
+/// The names in the list of the installed G.A.M.M.A., in lower case.
+pub fn names(inst: &Instance) -> Result<HashSet<String>> {
+    let installed = Clones::open(inst).and_then(|c| c.file(&c.applied[DEFINITION], LIST_IN_REPO)).ok();
+    let own = [inst.installer_dir().join("resources").join(DEFINITION).join(LIST_IN_REPO), inst.installer_dir().join(LIST_IN_REPO)];
+    let text = installed.or_else(|| own.iter().find_map(|p| fs::read_to_string(p).ok()))
+        .ok_or_else(|| Error::new("Không thấy danh sách gốc của GAMMA. Hãy mở GAMMA Launcher một lần rồi làm lại."))?;
+    Ok(ModList::parse(&text).shown().map(|e| key(&e.name)).collect())
+}
+
+fn installed_rows(inst: &Instance) -> Vec<Row> {
+    rows(&String::from_utf8_lossy(&fs::read(inst.root.join(INSTALLED_LIST)).unwrap_or_default()))
+}
+
+fn newest_text(address: &str) -> Result<String> {
+    if address.starts_with("http") {
+        crate::web::get(address, None)
+    } else {
+        fs::read_to_string(address).explain("Không đọc được danh sách tải của GAMMA.")
+    }
+}
+
+/// Whether there is something newer than what is installed. Quick, and changes nothing.
+pub fn check(inst: &Instance, list_address: &str, job: &Job) -> Result<bool> {
+    let clones = Clones::open(inst)?;
+    for (name, repo) in &clones.repos {
+        job.check()?;
+        let newest = repo.ask(&["ls-remote", "origin", "refs/heads/main"])?;
+        if newest.split_whitespace().next().is_some_and(|n| n != clones.applied[name]) {
+            return Ok(true);
+        }
+    }
+    let (old, new) = (installed_rows(inst), rows(&newest_text(list_address)?));
+    Ok(!old.is_empty() && new.iter().any(|r| !old.iter().any(|o| o.number == r.number && o.same_mod(r) && o.same_files(r))))
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub from: String,
+    pub to: String,
+    /// What the G.A.M.M.A. team wrote about its changes, the newest first.
+    pub news: Vec<String>,
+    pub new_mods: Vec<String>,
+    pub changed_mods: Vec<String>,
+    /// Mods that lost their files and are put back along the way.
+    pub mended: Vec<String>,
+    /// Single files replaced in mods and in the game folder.
+    pub files: usize,
+    pub from_moddb: usize,
+    pub from_elsewhere: usize,
+    /// Already in `downloads`.
+    pub at_hand: usize,
+    /// Files the player changed that stay as they are.
+    pub kept: Vec<String>,
+    /// Files the player changed that the update replaces. The old ones can be brought back.
+    pub replaced: Vec<String>,
+    pub nothing: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Blob {
+    clone: &'static str,
+    sha: String,
+    /// The path to put it at: in the G.A.M.M.A. folder, or a full one in the game folder.
+    to: String,
+}
+
+struct FileStep {
+    put: Option<Blob>,
+    /// The file as it is on disk now.
+    old: Option<String>,
+    in_game: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Archive {
+    Wanted,
+    Here(PathBuf),
+    Failed(String),
+}
+
+struct Parcel {
+    row: Row,
+    /// The folder of the same mod under its old number.
+    old_folder: Option<String>,
+    archive: Archive,
+}
+
+pub struct Plan {
+    pub preview: Preview,
+    parcels: Vec<Parcel>,
+    /// Old folder and new folder of mods whose number changed.
+    renames: Vec<(String, String)>,
+    /// Whole mods that come from the clones alone.
+    whole: BTreeMap<String, Vec<Blob>>,
+    /// What the clones lay over mods from archives.
+    over: HashMap<String, Vec<Blob>>,
+    steps: Vec<FileStep>,
+    clear_shaders: bool,
+    old_list: Vec<Wish>,
+    new_list: Vec<Wish>,
+    old_rows: Vec<Row>,
+    new_rows: Vec<Row>,
+    list_text: String,
+    state: State,
+}
+
+/// What a file of a clone becomes: which mod it belongs to (none for the game itself) and its path.
+fn place(clone: &str, path: &str, game: &Path) -> Option<(Option<String>, String)> {
+    let safe = safe_path(path).is_some_and(|p| p.to_string_lossy().replace('\\', "/") == path);
+    if !safe {
+        return None;
+    }
+    match clone {
+        DEFINITION => {
+            if let Some(rest) = path.strip_prefix("G.A.M.M.A/modpack_addons/") {
+                let (folder, _) = rest.split_once('/')?;
+                return Some((Some(folder.to_string()), format!("mods/{rest}")));
+            }
+            let rest = path.strip_prefix("G.A.M.M.A/modpack_patches/")?;
+            Some((None, format!("{}/{rest}", game.to_string_lossy().replace('\\', "/"))))
+        }
+        "teivaz_anomaly_gunslinger" => {
+            let (_, rest) = path.split_once("gamedata/").filter(|(before, _)| before.is_empty() || before.ends_with('/'))?;
+            Some((Some(GUNSLINGER.to_string()), format!("mods/{GUNSLINGER}/gamedata/{rest}")))
+        }
+        _ => {
+            let (folder, _) = path.split_once('/')?;
+            Some((Some(folder.to_string()), format!("mods/{path}")))
+        }
+    }
+}
+
+type Laid = HashMap<String, (Option<String>, Blob)>;
+
+/// Everything the clones put on the PC at these commits, by path in lower case.
+fn laid(clones: &Clones, commits: &BTreeMap<&'static str, String>, game: &Path) -> Result<Laid> {
+    let mut all = Laid::new();
+    for clone in CLONES {
+        let mut files: Vec<TreeFile> = clones.repos[clone].files(&commits[clone], "")?;
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        for file in files {
+            if let Some((folder, to)) = place(clone, &file.path, game) {
+                all.insert(to.to_lowercase(), (folder, Blob { clone, sha: file.sha, to }));
+            }
+        }
+    }
+    Ok(all)
+}
+
+fn wishes(list: &ModList) -> Vec<Wish> {
+    list.shown().map(|e| Wish { name: e.name.clone(), on: e.is_on() }).collect()
+}
+
+/// Positions of a longest run of `of` that only goes up.
+fn rising(of: &[usize]) -> HashSet<usize> {
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = vec![None; of.len()];
+    for i in 0..of.len() {
+        let at = ends.partition_point(|&e| of[e] < of[i]);
+        before[i] = at.checked_sub(1).map(|p| ends[p]);
+        if at == ends.len() { ends.push(i) } else { ends[at] = i }
+    }
+    let mut run = HashSet::new();
+    let mut next = ends.last().copied();
+    while let Some(i) = next {
+        run.insert(i);
+        next = before[i];
+    }
+    run
+}
+
+/// Joins three lists: G.A.M.M.A.'s before, G.A.M.M.A.'s now, and the player's. The new order holds,
+/// except for what the player moved or added; a switch the player turned stays turned.
+pub fn merge(old: &[Wish], new: &[Wish], mine: &[Wish]) -> Vec<Wish> {
+    let at = |list: &[Wish]| list.iter().enumerate().map(|(i, w)| (key(&w.name), i)).collect::<HashMap<_, _>>();
+    let (old_at, new_at) = (at(old), at(new));
+    let shared: Vec<(usize, usize)> = mine.iter().enumerate().filter_map(|(i, w)| Some((i, *old_at.get(&key(&w.name))?))).collect();
+    let run = rising(&shared.iter().map(|(_, o)| *o).collect::<Vec<_>>());
+    let unmoved: HashSet<usize> = shared.iter().enumerate().filter(|(n, _)| run.contains(n)).map(|(_, (i, _))| *i).collect();
+    let mine_at = at(mine);
+
+    let mut result: Vec<Wish> = Vec::new();
+    for wish in new {
+        match mine_at.get(&key(&wish.name)) {
+            // The player had taken this one out of the list; it does not come back by itself.
+            None if old_at.contains_key(&key(&wish.name)) => {}
+            None => result.push(wish.clone()),
+            Some(&i) => {
+                let turned = old_at.get(&key(&wish.name)).is_none_or(|&o| old[o].on != mine[i].on);
+                if unmoved.contains(&i) || !old_at.contains_key(&key(&wish.name)) {
+                    result.push(Wish { name: mine[i].name.clone(), on: if turned { mine[i].on } else { wish.on } });
+                }
+            }
+        }
+    }
+    // The rest keeps standing right above what it stood above, so it still wins over the same mods.
+    for i in (0..mine.len()).rev() {
+        let name = key(&mine[i].name);
+        if result.iter().any(|w| key(&w.name) == name) {
+            continue;
+        }
+        let on = match (old_at.get(&name), new_at.get(&name)) {
+            // G.A.M.M.A. dropped it.
+            (Some(_), None) => false,
+            (Some(&o), Some(&n)) if old[o].on == mine[i].on => new[n].on,
+            _ => mine[i].on,
+        };
+        let below = mine[i + 1..].iter().find_map(|m| result.iter().position(|w| key(&w.name) == key(&m.name)));
+        result.insert(below.unwrap_or(result.len()), Wish { name: mine[i].name.clone(), on });
+    }
+    result
+}
+
+fn is_settings_mod(name: &str) -> bool {
+    key(name).starts_with("g.a.m.m.a. mcm values")
+}
+
+fn md5_of(path: &Path, job: &Job) -> Result<String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).explain("Không đọc được file vừa tải.")?;
+    let mut context = md5::Context::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    loop {
+        job.check()?;
+        match file.read(&mut buffer).explain("Không đọc được file vừa tải.")? {
+            0 => break,
+            count => context.consume(&buffer[..count]),
+        }
+    }
+    Ok(format!("{:x}", context.compute()))
+}
+
+fn downloads(inst: &Instance) -> PathBuf {
+    inst.root.join("downloads")
+}
+
+/// Works out the update. Fetches the new commits, changes nothing that is installed.
+pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &str, job: &Job) -> Result<Plan> {
+    let clones = Clones::open(inst)?;
+    let into = format!("+refs/heads/main:{NEWEST}");
+    let mut newest: BTreeMap<&'static str, String> = BTreeMap::new();
+    for (i, name) in CLONES.iter().enumerate() {
+        job.step("Xem GAMMA có gì mới", i as u64, CLONES.len() as u64);
+        let repo = &clones.repos[name];
+        repo.fetch_into(&into, name, job)?;
+        newest.insert(name, repo.ask(&["rev-parse", NEWEST])?.trim().to_string());
+    }
+    job.step("So với bản đang cài", 0, 0);
+    let (applied, definition) = (&clones.applied, &clones.repos[DEFINITION]);
+    let old_rows = installed_rows(inst);
+    let list_text = match newest_text(list_address) {
+        Ok(text) if !rows(&text).is_empty() => text,
+        other => {
+            let why = other.err().map(|e| e.to_string()).unwrap_or_default();
+            job.log(Tone::Bad, format!("Không lấy được danh sách tải có mã kiểm, dùng danh sách trong kho GAMMA. {why}"));
+            clones.file(&newest[DEFINITION], DOWNLOADS_IN_REPO)?
+        }
+    };
+    let new_rows = rows(&list_text);
+    if old_rows.is_empty() {
+        return Err(Error::new("Không đọc được danh sách mod GAMMA đã cài (mods.txt). Hãy chạy GAMMA Launcher một lần."));
+    }
+    // A much shorter list means a changed format or a cut-off answer, not hundreds of mods gone.
+    if new_rows.len() * 2 < old_rows.len() {
+        return Err(Error::new("Danh sách mới của GAMMA trông không đúng nên app không cập nhật. Hãy thử lại sau, hoặc dùng GAMMA Launcher."));
+    }
+
+    let mut preview = Preview {
+        from: day(definition, &applied[DEFINITION]), to: day(definition, &newest[DEFINITION]), ..Preview::default()
+    };
+    let range = format!("{}..{}", applied[DEFINITION], newest[DEFINITION]);
+    preview.news = definition.ask(&["log", "--no-merges", "--format=%cs %s", "-60", &range])?.lines().map(str::to_string).collect();
+
+    let folder_here = |name: &str| store.0.iter().find(|l| key(&l.name) == key(name)).map(|l| l.name.clone()).unwrap_or_else(|| name.to_string());
+    let broken: HashSet<String> = broken.iter().map(|n| key(n)).collect();
+    let (mut parcels, mut renames) = (Vec::new(), Vec::new());
+    for row in &new_rows {
+        let folder = row.folder();
+        let old = old_rows.iter().find(|o| o.same_mod(row)).or_else(|| old_rows.iter().find(|o| o.url == row.url && !new_rows.iter().any(|n| n.same_mod(o))));
+        let old_folder = old.map(|o| folder_here(&o.folder())).filter(|f| inst.mod_dir(f).is_dir());
+        let moved = old_folder.clone().filter(|f| key(f) != key(&folder));
+        let gone = !inst.mod_dir(&folder).is_dir() && moved.is_none();
+        let parcel = |old_folder| Parcel { row: row.clone(), old_folder, archive: Archive::Wanted };
+        match old {
+            None => {
+                preview.new_mods.push(folder);
+                parcels.push(parcel(None));
+            }
+            Some(old) if !old.same_files(row) => {
+                preview.changed_mods.push(folder);
+                parcels.push(parcel(moved));
+            }
+            Some(_) if gone || broken.contains(&key(&folder)) => {
+                preview.mended.push(folder);
+                parcels.push(parcel(moved));
+            }
+            Some(_) => renames.extend(moved.map(|m| (m, folder))),
+        }
+    }
+
+    let before = laid(&clones, applied, &inst.game_dir)?;
+    let after = laid(&clones, &newest, &inst.game_dir)?;
+    let from_archive: HashSet<String> = new_rows.iter().map(|r| key(&r.folder())).collect();
+    let arriving: HashSet<String> = parcels.iter().map(|p| key(&p.row.folder())).collect();
+    // A mod with a new number and new files is put together afresh; following both is not worth it.
+    let renamed: HashSet<String> = renames.iter().map(|(_, new)| key(new)).collect();
+    let mut over: HashMap<String, Vec<Blob>> = HashMap::new();
+    let mut whole: BTreeMap<String, Vec<Blob>> = BTreeMap::new();
+    let mut steps = Vec::new();
+    let mut clear_shaders = false;
+    let paths: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    let full = |to: &str| if Path::new(to).is_absolute() { PathBuf::from(to) } else { inst.root.join(to) };
+    let mut have: HashMap<String, bool> = HashMap::new();
+    let had_before: HashSet<String> = before.values().filter_map(|(folder, _)| folder.as_ref().map(|f| key(f))).collect();
+    let in_list: HashSet<String> = store.0.iter().map(|l| key(&l.name)).collect();
+    for path in paths {
+        let (old, new) = (before.get(path), after.get(path));
+        let (folder, _) = new.or(old).expect("in one of them");
+        if let Some(name) = folder {
+            if arriving.contains(&key(name)) {
+                over.entry(key(name)).or_default().extend(new.map(|(_, b)| b.clone()));
+                continue;
+            }
+            let here = *have.entry(key(name)).or_insert_with(|| has_content(&inst.mod_dir(name)) || inst.mod_dir(name).join("meta.ini").is_file());
+            if !here && !from_archive.contains(&key(name)) {
+                // A mod the player threw out stays out.
+                if had_before.contains(&key(name)) && !in_list.contains(&key(name)) {
+                    continue;
+                }
+                if let Some((_, blob)) = new {
+                    whole.entry(name.clone()).or_default().push(blob.clone());
+                }
+                continue;
+            }
+        }
+        let sha = |side: Option<&(Option<String>, Blob)>| side.map(|(_, b)| b.sha.clone());
+        if sha(old) == sha(new) {
+            continue;
+        }
+        let Some(name) = folder.as_ref().map(|n| key(n)).or(Some(String::new())) else { continue };
+        if renamed.contains(&name) {
+            continue;
+        }
+        let to = &new.or(old).expect("in one of them").1.to;
+        let on_disk = full(to);
+        let content = fs::read(&on_disk).ok();
+        let is = |sha: &Option<String>| match (&content, sha) {
+            (Some(bytes), Some(sha)) => hash::of_bytes(bytes) == *sha || hash::of_bytes(&hash::without_cr(bytes)) == *sha,
+            (None, None) => true,
+            _ => false,
+        };
+        if is(&sha(new)) {
+            continue;
+        }
+        let untouched = is(&sha(old));
+        let shown = to.strip_prefix("mods/").unwrap_or(to).to_string();
+        let mine = folder.is_none() || folder.as_ref().is_some_and(|n| is_settings_mod(n));
+        if !untouched && content.is_some() && (mine || new.is_none()) {
+            preview.kept.push(shown);
+            continue;
+        }
+        if new.is_none() && (content.is_none() || from_archive.contains(&name)) {
+            // The archive may have brought a file of that name too, so it stays.
+            continue;
+        }
+        if !untouched && content.is_some() {
+            preview.replaced.push(shown);
+        }
+        clear_shaders |= path.contains("/shaders/");
+        steps.push(FileStep { put: new.map(|(_, b)| b.clone()), old: content.map(|_| to.clone()), in_game: folder.is_none() });
+    }
+    preview.files = steps.len() + whole.values().map(Vec::len).sum::<usize>();
+    for name in whole.keys() {
+        let list = if had_before.contains(&key(name)) { &mut preview.mended } else { &mut preview.new_mods };
+        list.push(name.clone());
+    }
+
+    for (i, parcel) in parcels.iter_mut().enumerate() {
+        job.step("Xem file đã tải sẵn", i as u64, 0);
+        let file = downloads(inst).join(parcel.row.archive());
+        if !parcel.row.md5.is_empty() && file.is_file() && md5_of(&file, job)? == parcel.row.md5 {
+            parcel.archive = Archive::Here(file);
+            preview.at_hand += 1;
+        } else if parcel.row.from_moddb() {
+            preview.from_moddb += 1;
+        } else {
+            preview.from_elsewhere += 1;
+        }
+    }
+    let old_list = wishes(&ModList::parse(&clones.file(&applied[DEFINITION], LIST_IN_REPO)?));
+    let new_list = wishes(&ModList::parse(&clones.file(&newest[DEFINITION], LIST_IN_REPO)?));
+    let same_state = applied.iter().all(|(name, commit)| newest[name] == *commit);
+    preview.nothing = same_state && parcels.is_empty() && renames.is_empty() && steps.is_empty() && whole.is_empty();
+    let state = State {
+        applied: newest.iter().map(|(n, c)| (n.to_string(), c.clone())).collect(),
+        heads: clones.heads.clone(),
+    };
+    Ok(Plan { preview, parcels, renames, whole, over, steps, clear_shaders, old_list, new_list, old_rows, new_rows, list_text, state })
+}
+
+/// Fetches one page's file in a browser window and gives back where it landed.
+pub type Browser<'b> = &'b dyn Fn(&Row, &Path) -> Result<PathBuf>;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Left {
+    pub name: String,
+    pub why: String,
+}
+
+impl Plan {
+    /// Addresses on ModDB that still have to be visited.
+    pub fn needs_moddb(&self) -> bool {
+        self.parcels.iter().any(|p| p.archive == Archive::Wanted && p.row.from_moddb())
+    }
+
+    /// Downloads what is missing. Finished files are found again after a stop.
+    pub fn fetch(&mut self, inst: &Instance, browser: Browser, job: &Job) -> Result<()> {
+        let folder = downloads(inst);
+        fs::create_dir_all(&folder).explain("Không tạo được thư mục downloads.")?;
+        let total = self.parcels.len() as u64;
+        for (i, parcel) in self.parcels.iter_mut().enumerate() {
+            job.step("Tải mod của GAMMA", i as u64, total);
+            if matches!(parcel.archive, Archive::Here(_)) {
+                continue;
+            }
+            job.check()?;
+            let row = &parcel.row;
+            let to = folder.join(row.archive());
+            job.say(format!("{} ({}/{total})", row.folder(), i + 1));
+            let got = if row.from_moddb() {
+                let landed = folder.join(".aez");
+                let _ = fs::remove_dir_all(&landed);
+                fs::create_dir_all(&landed).explain("Không tạo được thư mục downloads.")?;
+                browser(row, &landed)
+            } else {
+                let landed = folder.join(format!("{}.new", row.archive()));
+                crate::web::download(&row.url, &landed, job).map(|()| landed)
+            };
+            parcel.archive = match got {
+                Err(e) => {
+                    job.check()?;
+                    job.log(Tone::Bad, e.to_string());
+                    Archive::Failed(e.message)
+                }
+                Ok(landed) if !row.md5.is_empty() && md5_of(&landed, job)? != row.md5 => {
+                    let _ = fs::remove_file(&landed);
+                    let why = "File trên mạng khác bản GAMMA ghi trong danh sách. Tác giả có thể vừa đổi file, hãy cập nhật lại sau vài giờ.";
+                    job.log(Tone::Bad, format!("{}: {why}", row.title));
+                    Archive::Failed(why.into())
+                }
+                Ok(landed) => {
+                    if to.exists() {
+                        fs::remove_file(&to).explain("Không thay được file tải cũ.")?;
+                    }
+                    crate::journal::rename_patiently(&landed, &to).explain("Không lưu được file vừa tải.")?;
+                    Archive::Here(to)
+                }
+            };
+        }
+        let _ = fs::remove_dir_all(folder.join(".aez"));
+        job.step("Tải mod của GAMMA", total, total);
+        Ok(())
+    }
+
+    /// Builds everything on the side and then swaps it in, as one step that can be taken back.
+    /// Gives back what could not be brought up to date.
+    pub fn apply(&mut self, store: &mut Store, job: &Job) -> Result<Vec<Left>> {
+        store.prepare()?;
+        let id = store.next_id();
+        let ready = store.ready_dir(id);
+        let game = store.inst.game_dir.join(".aez");
+        let result = self.put_together(store, id, &ready, &game, job);
+        if result.is_err() {
+            for dir in [ready, game.join("ready").join(id.to_string())] {
+                let _ = fs::remove_dir_all(dir);
+            }
+        }
+        result
+    }
+
+    fn put_together(&mut self, store: &mut Store, id: u64, ready: &Path, game: &Path, job: &Job) -> Result<Vec<Left>> {
+        let inst = store.inst.clone();
+        let clones = Clones::open(&inst)?;
+        let blobs = ready.join("blobs");
+        let mut left = Vec::new();
+        let mut moves: Vec<Move> = Vec::new();
+        let step = |from: String, to: String| Move { from, to };
+        let (at_ready, at_trash) = (format!(".aez/ready/{id}"), format!(".aez/trash/{id}"));
+        fs::create_dir_all(ready).explain("Không tạo được thư mục tạm.")?;
+
+        // Files from the clones, each once, by fingerprint.
+        let failed: HashSet<String> = self.parcels.iter().filter(|p| !matches!(p.archive, Archive::Here(_))).map(|p| key(&p.row.folder())).collect();
+        let over: Vec<&Blob> = self.over.iter().filter(|(n, _)| !failed.contains(*n)).flat_map(|(_, b)| b).collect();
+        let used = self.whole.values().flatten().chain(over).chain(self.steps.iter().filter_map(|s| s.put.as_ref()));
+        let mut wanted: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+        for blob in used {
+            wanted.entry(blob.clone).or_default().insert(blob.sha.clone());
+        }
+        for (clone, shas) in wanted {
+            job.step("Lấy file của GAMMA", 0, 0);
+            clones.repos[clone].write_out(&shas.into_iter().collect::<Vec<_>>(), &blobs, job)?;
+        }
+        let lay = |blob: &Blob, to: &Path| -> Result<()> {
+            fs::create_dir_all(to.parent().expect("has a parent")).explain("Không tạo được thư mục tạm.")?;
+            fs::copy(blobs.join(&blob.sha), to).map(|_| ()).explain("Không chép được file. Ổ đĩa có thể đã đầy.")
+        };
+
+        let seven = SevenZip::find(&inst)?;
+        let total = self.parcels.len() as u64;
+        for (i, parcel) in self.parcels.iter().enumerate() {
+            let folder = parcel.row.folder();
+            job.step("Giải nén mod", i as u64, total);
+            job.check()?;
+            let made = match &parcel.archive {
+                Archive::Here(archive) => {
+                    job.log(Tone::Command, format!("7z x {}", archive.file_name().unwrap_or_default().to_string_lossy()));
+                    let work = ready.join("unpack");
+                    let to = ready.join("mods").join(&folder);
+                    let made = unpack(&seven, archive, &work, &to, &parcel.row, job);
+                    let _ = fs::remove_dir_all(&work);
+                    made
+                }
+                Archive::Failed(why) => Err(Error::new(why.clone())),
+                Archive::Wanted => Err(Error::new("Chưa tải.")),
+            };
+            if let Err(e) = made {
+                job.check()?;
+                job.log(Tone::Bad, format!("{folder}: {e}"));
+                let _ = fs::remove_dir_all(ready.join("mods").join(&folder));
+                left.push(Left { name: folder, why: e.message });
+                continue;
+            }
+            for blob in self.over.get(&key(&folder)).into_iter().flatten() {
+                lay(blob, &ready.join(&blob.to))?;
+            }
+            let old = parcel.old_folder.clone().or_else(|| inst.mod_dir(&folder).exists().then(|| folder.clone()));
+            if let Some(old) = old {
+                moves.push(step(format!("mods/{old}"), format!("{at_trash}/{old}")));
+            }
+            moves.push(step(format!("{at_ready}/mods/{folder}"), format!("mods/{folder}")));
+        }
+        for (name, files) in &self.whole {
+            job.check()?;
+            for blob in files {
+                lay(blob, &ready.join(&blob.to))?;
+            }
+            if inst.mod_dir(name).exists() {
+                moves.push(step(format!("mods/{name}"), format!("{at_trash}/{name}")));
+            }
+            moves.push(step(format!("{at_ready}/mods/{name}"), format!("mods/{name}")));
+        }
+        for (i, (old, _)) in self.renames.iter().enumerate() {
+            moves.push(step(format!("mods/{old}"), format!("{at_ready}/named/{i}")));
+        }
+        for (i, (_, new)) in self.renames.iter().enumerate() {
+            moves.push(step(format!("{at_ready}/named/{i}"), format!("mods/{new}")));
+        }
+
+        // The game folder may be on another drive, so its files are made ready there.
+        let base = format!("{}/", inst.game_dir.to_string_lossy().replace('\\', "/"));
+        let own = game.to_string_lossy().replace('\\', "/");
+        for file in &self.steps {
+            let side = |kind: &str, to: &str| match to.strip_prefix(&base) {
+                Some(rel) if file.in_game => format!("{own}/{kind}/{id}/{rel}"),
+                _ => format!(".aez/{kind}/{id}/single/{}", to.trim_start_matches("mods/")),
+            };
+            if let Some(old) = &file.old {
+                moves.push(step(old.clone(), side("trash", old)));
+            }
+            if let Some(blob) = &file.put {
+                let from = side("ready", &blob.to);
+                lay(blob, &inst.root.join(&from))?;
+                moves.push(step(from, blob.to.clone()));
+            }
+        }
+        let shaders = inst.game_dir.join("appdata/shaders_cache");
+        if self.clear_shaders && shaders.is_dir() {
+            moves.push(step(format!("{base}appdata/shaders_cache"), format!("{own}/trash/{id}/shaders_cache")));
+        }
+        let _ = fs::remove_dir_all(&blobs);
+
+        // What failed stays marked as old, so the next look finds it again.
+        let mut text: Vec<String> = lines(&self.list_text).map(str::to_string).collect();
+        for row in self.new_rows.iter().filter(|r| left.iter().any(|l| l.name == r.folder())) {
+            if let (Some(line), Some(old)) = (text.get_mut(row.number - 1), self.old_rows.iter().find(|o| o.same_mod(row))) {
+                *line = old.line.clone();
+            }
+        }
+        let state = serde_json::to_vec_pretty(&self.state).explain("Không ghi được trạng thái.")?;
+        for (path, bytes) in [(INSTALLED_LIST, (text.join("\n") + "\n").into_bytes()), (STATE, state)] {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            fs::write(ready.join(name), bytes).explain("Không ghi được trạng thái.")?;
+            if inst.root.join(path).exists() {
+                moves.push(step(path.to_string(), format!("{at_trash}/{name}")));
+            }
+            moves.push(step(format!("{at_ready}/{name}"), path.to_string()));
+        }
+
+        job.step("Thay vào GAMMA", 0, 0);
+        let names: HashMap<String, String> = self.renames.iter().map(|(old, new)| (key(old), new.clone()))
+            .chain(self.parcels.iter().filter(|p| !left.iter().any(|l| l.name == p.row.folder()))
+                .filter_map(|p| Some((key(p.old_folder.as_ref()?), p.row.folder())))).collect();
+        let follow = |list: &[Wish]| -> Vec<Wish> {
+            list.iter().map(|w| Wish { name: names.get(&key(&w.name)).cloned().unwrap_or_else(|| w.name.clone()), on: w.on }).collect()
+        };
+        let mine: Vec<Wish> = Lines::of(store).0.into_iter().map(|l| Wish { name: l.name, on: l.on }).collect();
+        let mut merged = merge(&follow(&self.old_list), &self.new_list, &follow(&mine));
+        // A line of G.A.M.M.A.'s list without a folder would only be a mod that gives nothing.
+        let coming: HashSet<String> = moves.iter().filter_map(|m| m.to.strip_prefix("mods/")).filter(|n| !n.contains('/')).map(key).collect();
+        let had: HashSet<String> = mine.iter().map(|w| key(&w.name)).collect();
+        let mut groups = Vec::new();
+        merged.retain(|w| {
+            let there = had.contains(&key(&w.name)) || coming.contains(&key(&w.name));
+            if !there && w.name.ends_with(SEPARATOR) {
+                groups.push(w.name.clone());
+                return true;
+            }
+            there || left.iter().any(|l| key(&l.name) == key(&w.name))
+        });
+        for name in groups.into_iter().filter(|n| !inst.mod_dir(n).exists()) {
+            fs::create_dir_all(ready.join("mods").join(&name)).explain("Không tạo được thư mục cho nhóm.")?;
+            moves.push(step(format!("{at_ready}/mods/{name}"), format!("mods/{name}")));
+        }
+        store.replace_list(id, format!("Cập nhật GAMMA lên bản {}", self.preview.to), moves, &merged)?;
+        let _ = fs::remove_dir_all(ready);
+        let _ = fs::remove_dir_all(game.join("ready"));
+        let word = if left.is_empty() { "Đã cập nhật xong.".to_string() } else { format!("Đã cập nhật, còn {} mod chưa được.", left.len()) };
+        job.log(if left.is_empty() { Tone::Good } else { Tone::Bad }, word);
+        Ok(left)
+    }
+}
+
+/// Unpacks an archive and keeps the folders the list asks for, the later over the earlier.
+fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Row, job: &Job) -> Result<()> {
+    let _ = fs::remove_dir_all(work);
+    let items = seven.list(archive)?;
+    crate::package::check_room(to, 2 * items.iter().map(|i| i.size).sum::<u64>())?;
+    seven.unpack(archive, &items, work, job.stop, &|_| {})?;
+    // What the archive has at its top always comes along.
+    pick(work, to)?;
+    for dir in &row.dirs {
+        let Some(from) = safe_path(dir).map(|d| work.join(d)) else {
+            return Err(Error::with("Danh sách GAMMA ghi thư mục không hợp lệ cho mod này.", dir));
+        };
+        if !from.is_dir() {
+            job.log(Tone::Bad, format!("{}: trong file không có thư mục {dir}", row.title));
+            continue;
+        }
+        if from.join("gamedata").is_dir() { pick(&from, to)? } else { pour(&from, &to.join("gamedata"))? }
+    }
+    fs::create_dir_all(to).explain("Không tạo được thư mục tạm.")?;
+    let name = archive.file_name().unwrap_or_default().to_string_lossy();
+    let meta = format!(
+        "[General]\r\ngameName=stalkeranomaly\r\nmodid=0\r\nignoredversion={name}\r\nversion={name}\r\nnewestversion={name}\r\ncategory=\"-1,\"\r\nnexusFileStatus=1\r\ninstallationFile={name}\r\nrepository=\r\nurl={}\r\nhasCustomURL=true\r\nconverted=false\r\nvalidated=false\r\ntracked=0\r\n",
+        row.page
+    );
+    fs::write(to.join("meta.ini"), meta).explain("Không ghi được meta.ini.")
+}
+
+fn pick(from: &Path, to: &Path) -> Result<()> {
+    for entry in fs::read_dir(from).explain("Không đọc được thư mục vừa giải nén.")?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if entry.path().is_dir() && ["gamedata", "appdata", "db"].contains(&name.as_str()) {
+            pour(&entry.path(), &to.join(name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves everything over, on top of what is there. The empty folders stay behind.
+fn pour(from: &Path, to: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(from) {
+        let entry = entry.explain("Không đọc được thư mục vừa giải nén.")?;
+        let target = to.join(entry.path().strip_prefix(from).expect("below the start"));
+        let done = if entry.file_type().is_dir() { fs::create_dir_all(&target) } else { crate::journal::rename_patiently(entry.path(), &target) };
+        done.explain("Không chép được file. Ổ đĩa có thể đã đầy.")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(text: &str) -> Vec<Wish> {
+        text.split_whitespace().map(|w| Wish { name: w[1..].into(), on: w.starts_with('+') }).collect()
+    }
+    fn joined(old: &str, new: &str, mine: &str) -> String {
+        merge(&list(old), &list(new), &list(mine)).iter().map(|w| format!("{}{}", if w.on { '+' } else { '-' }, w.name)).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn joins_three_lists() {
+        // Nothing of the player's own: simply the new list.
+        assert_eq!(joined("+a +b +c", "+c +a -b +d", "+a +b +c"), "+c +a -b +d");
+        // An own mod at the end keeps winning, one in the middle keeps winning over the same mods.
+        assert_eq!(joined("+a +b", "+a +n +b +m", "+a +x +b +y"), "+a +n +x +b +m +y");
+        // Switches the player turned stay, others follow.
+        assert_eq!(joined("+a +b -c", "+a -b +c", "-a +b -c"), "-a -b +c");
+        // A mod the player moved stays where it was put.
+        assert_eq!(joined("+a +b +c +d", "+a +b +c +d +e", "+d +a +b +c"), "+d +a +b +c +e");
+        // Dropped by G.A.M.M.A.: off, but still there. Taken out by the player: stays out.
+        assert_eq!(joined("+a +b +c", "+a +c", "+a +b +c"), "+a -b +c");
+        assert_eq!(joined("+a +b +c", "+a +b +c +d", "+a +c"), "+a +c +d");
+        // Own mods stay as they were, on or off, in their own group.
+        assert_eq!(joined("-g_separator +a -h_separator +b", "-g_separator +a +n -h_separator +b", "-g_separator +a -o_separator +x -y -h_separator +b"),
+            "-g_separator +a +n -o_separator +x -y -h_separator +b");
+        assert_eq!(joined("", "", "+x"), "+x");
+    }
+
+    #[test]
+    fn reads_the_download_list() {
+        let text = "\u{feff} Audio\r\nhttps://www.moddb.com/addons/start/1\t0\t - Me\t Sounds\thttps://p\ta.zip\tAB\r\nhttps://github.com/a/b/archive/main.zip\tMain:Opt:Main\t - You\t Guns\thttps://q\r\n";
+        let rows = rows(text);
+        assert_eq!(rows.iter().map(Row::folder).collect::<Vec<_>>(), ["2- Sounds - Me", "3- Guns - You"]);
+        assert_eq!((rows[0].dirs.len(), rows[1].dirs.clone()), (0, vec!["Main".to_string(), "Opt".into()]));
+        assert_eq!((rows[0].archive(), rows[1].archive()), ("a.zip".into(), "aez-3-main.zip".into()));
+        assert!(rows[0].from_moddb() && !rows[1].from_moddb());
+    }
+}

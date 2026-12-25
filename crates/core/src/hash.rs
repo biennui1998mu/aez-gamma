@@ -1,0 +1,152 @@
+//! Fingerprints of files, the same ones Git uses, remembered between runs.
+use crate::error::{Error, Explain, Result};
+use crate::job::Job;
+use rayon::prelude::*;
+use sha1::{Digest, Sha1};
+use std::collections::HashMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The name Git gives to a file with this content.
+pub fn of_bytes(bytes: &[u8]) -> String {
+    let mut sha = Sha1::new();
+    sha.update(format!("blob {}\0", bytes.len()));
+    sha.update(bytes);
+    hex(&sha.finalize())
+}
+
+pub fn of_file(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path).explain(format!("Không đọc được {}.", path.display()))?;
+    let size = file.metadata().explain("Không đọc được file.")?.len();
+    let mut sha = Sha1::new();
+    sha.update(format!("blob {size}\0"));
+    let mut buffer = vec![0u8; 1 << 18];
+    let mut read = 0;
+    loop {
+        match file.read(&mut buffer).explain(format!("Không đọc được {}.", path.display()))? {
+            0 => break,
+            count => {
+                read += count as u64;
+                sha.update(&buffer[..count]);
+            }
+        }
+    }
+    if read != size {
+        return Err(Error::with("Có file đang được ghi dở. Hãy làm lại sau.", path.display()));
+    }
+    Ok(hex(&sha.finalize()))
+}
+
+/// Text files come with Windows or Unix line ends depending on who unpacked them.
+pub fn without_cr(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for (i, &b) in bytes.iter().enumerate() {
+        if b != b'\r' || bytes.get(i + 1) != Some(&b'\n') {
+            out.push(b);
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone)]
+pub struct Wanted {
+    pub path: PathBuf,
+    pub size: u64,
+    time: u64,
+}
+
+impl Wanted {
+    pub fn new(path: PathBuf) -> Option<Self> {
+        let meta = fs::metadata(&path).ok()?;
+        let time = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_micros() as u64;
+        Some(Self { size: meta.len(), time, path })
+    }
+}
+
+/// Reading 14 GB takes minutes, so a file with the same size and time is not read again.
+#[derive(Default)]
+pub struct Cache {
+    file: PathBuf,
+    known: HashMap<String, (u64, u64, String)>,
+}
+
+fn key(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+impl Cache {
+    pub fn open(file: PathBuf) -> Self {
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        let known = text.lines().filter_map(|line| {
+            let mut parts = line.splitn(4, ' ');
+            let (sha, size, time, path) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            (sha.len() == 40).then_some((path.to_string(), (size.parse().ok()?, time.parse().ok()?, sha.to_string())))
+        });
+        Self { known: known.collect(), file }
+    }
+
+    pub fn save(&self) {
+        let mut lines: Vec<String> = self.known.iter().map(|(p, (size, time, sha))| format!("{sha} {size} {time} {p}\n")).collect();
+        lines.sort_unstable();
+        // Losing the cache costs time, nothing else.
+        if let Some(dir) = self.file.parent() {
+            let _ = fs::create_dir_all(dir);
+            let _ = crate::journal::write_whole(&self.file, lines.concat().as_bytes());
+        }
+    }
+
+    /// The fingerprints of all files, in the order given.
+    pub fn of_all(&mut self, files: &[Wanted], job: &Job, title: &str) -> Result<Vec<String>> {
+        let mut found: Vec<Option<String>> = files
+            .iter()
+            .map(|f| self.known.get(&key(&f.path)).filter(|(size, time, _)| (*size, *time) == (f.size, f.time)).map(|(_, _, sha)| sha.clone()))
+            .collect();
+        let todo: Vec<usize> = (0..files.len()).filter(|&i| found[i].is_none()).collect();
+        let total: u64 = todo.iter().map(|&i| files[i].size).sum();
+        let done = AtomicU64::new(0);
+        let shown = Mutex::new(std::time::Instant::now());
+        let fresh: Vec<(usize, String)> = todo
+            .par_iter()
+            .map(|&i| {
+                job.check()?;
+                let sha = of_file(&files[i].path)?;
+                let now = done.fetch_add(files[i].size, Ordering::Relaxed) + files[i].size;
+                if let Ok(mut last) = shown.try_lock() {
+                    if last.elapsed().as_millis() > 100 {
+                        *last = std::time::Instant::now();
+                        job.step(title, now, total);
+                    }
+                }
+                Ok((i, sha))
+            })
+            .collect::<Result<_>>()?;
+        for (i, sha) in fresh {
+            self.known.insert(key(&files[i].path), (files[i].size, files[i].time, sha.clone()));
+            found[i] = Some(sha);
+        }
+        if !todo.is_empty() {
+            self.save();
+        }
+        Ok(found.into_iter().map(Option::unwrap_or_default).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_git() {
+        assert_eq!(of_bytes(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+        assert_eq!(of_bytes(b"hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a");
+        assert_eq!(without_cr(b"a\r\nb\rc\r\n"), b"a\nb\rc\n");
+    }
+}
