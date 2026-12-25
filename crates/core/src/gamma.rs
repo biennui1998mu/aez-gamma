@@ -86,7 +86,7 @@ impl Row {
         host == "moddb.com" || host.ends_with(".moddb.com")
     }
     /// The name the archive gets in `downloads`.
-    fn archive(&self) -> String {
+    pub fn archive(&self) -> String {
         let name = if self.file.is_empty() { self.url.rsplit('/').next().unwrap_or_default().to_string() } else { self.file.clone() };
         let name: String = name.chars().filter(|c| !"<>:\"/\\|?*".contains(*c) && !c.is_control()).collect();
         // Many archives on GitHub are all called `main.zip`.
@@ -782,7 +782,7 @@ impl Plan {
 }
 
 /// Unpacks an archive and keeps the folders the list asks for, the later over the earlier.
-fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Row, job: &Job) -> Result<()> {
+pub fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Row, job: &Job) -> Result<()> {
     let _ = fs::remove_dir_all(work);
     let items = seven.list(archive)?;
     crate::package::check_room(to, 2 * items.iter().map(|i| i.size).sum::<u64>())?;
@@ -794,7 +794,8 @@ fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Row, j
             return Err(Error::with("Danh sách GAMMA ghi thư mục không hợp lệ cho mod này.", dir));
         };
         if !from.is_dir() {
-            job.log(Tone::Bad, format!("{}: trong file không có thư mục {dir}", row.title));
+            // Common in the real list, whose authors rarely follow a change of the archive.
+            job.say(format!("{}: trong file không có thư mục {dir}, bỏ qua", row.title));
             continue;
         }
         if from.join("gamedata").is_dir() { pick(&from, to)? } else { pour(&from, &to.join("gamedata"))? }

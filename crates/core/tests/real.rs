@@ -120,3 +120,66 @@ fn archives() {
     }
     println!("{} archives {counts:?}", results.len());
 }
+
+fn silent<T>(f: impl FnOnce(&aez_core::job::Job) -> T) -> T {
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    f(&aez_core::job::Job::new(&stop, &|e| if let aez_core::job::Event::Log { tone: aez_core::job::Tone::Bad, text, .. } = e { println!("! {text}") }))
+}
+
+/// Unpacks archives the G.A.M.M.A. installer used and compares with what it made of them.
+#[test]
+#[ignore = "needs the real installation; writes to the folder named by AEZ_TMP"]
+fn archives_come_out_as_the_installer_made_them() {
+    use aez_core::{archive::SevenZip, gamma, Instance};
+    let inst = Instance::open(std::path::Path::new(r"G:\GAMMA")).unwrap();
+    let tmp = std::path::PathBuf::from(std::env::var("AEZ_TMP").unwrap()).join("unpack");
+    let rows = gamma::rows(&std::fs::read_to_string(inst.installer_dir().join("mods.txt")).unwrap());
+    let seven = SevenZip::find(&inst).unwrap();
+    let (mut done, mut odd) = (0, 0);
+    let laid: std::collections::HashSet<String> = [("Stalker_GAMMA", "G.A.M.M.A/modpack_addons/"), ("gamma_large_files_v2", "")].iter().flat_map(|(repo, base)| {
+        let out = std::process::Command::new("git").args(["-c", "safe.directory=*", "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "HEAD"])
+            .current_dir(inst.installer_dir().join("resources").join(repo)).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().lines().filter_map(|l| Some(l.strip_prefix(base)?.to_lowercase())).collect::<Vec<_>>()
+    }).collect();
+    let start = std::time::Instant::now();
+    for row in rows.iter().rev() {
+        let file = inst.root.join("downloads").join(row.archive());
+        let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(u64::MAX);
+        if size > 25_000_000 || start.elapsed().as_secs() > 75 {
+            continue;
+        }
+        let to = tmp.join("out");
+        let _ = std::fs::remove_dir_all(&to);
+        if let Err(e) = silent(|job| gamma::unpack(&seven, &file, &tmp.join("work"), &to, row, job)) {
+            println!("{}: {e}", row.folder());
+            continue;
+        }
+        let installed = inst.mod_dir(&row.folder());
+        let missing: Vec<String> = walkdir::WalkDir::new(&to).into_iter().flatten().filter(|e| e.file_type().is_file())
+            .map(|e| e.path().strip_prefix(&to).unwrap().to_path_buf()).filter(|p| !installed.join(p).exists()).map(|p| p.display().to_string()).collect();
+        let extra: Vec<String> = walkdir::WalkDir::new(&installed).into_iter().flatten().filter(|e| e.file_type().is_file())
+            .map(|e| e.path().strip_prefix(&installed).unwrap().to_path_buf()).filter(|p| !to.join(p).exists() && !p.starts_with("fomod") && !laid.contains(&format!("{}/{}", row.folder(), p.display()).replace('\\', "/").to_lowercase())).map(|p| p.display().to_string()).collect();
+        done += 1;
+        if !missing.is_empty() || !extra.is_empty() {
+            odd += 1;
+            println!("{} thiếu {} {:?} thừa {} {:?}", row.folder(), missing.len(), missing.first(), extra.len(), extra.first());
+        }
+    }
+    println!("{done} mod, {odd} khác");
+    let _ = std::fs::remove_dir_all(tmp);
+}
+
+/// Works out an update from an older state of the real one. `AEZ_OLD` is a folder made for this
+/// whose `mods` point at the real ones, so nothing here may be applied.
+#[test]
+#[ignore = "needs the folder made by hand"]
+fn plans_from_an_older_state() {
+    use aez_core::{gamma, sync::Lines, Instance, Store};
+    let (store, _) = Store::open(Instance::open(std::path::Path::new(&std::env::var("AEZ_OLD").unwrap())).unwrap()).unwrap();
+    let start = std::time::Instant::now();
+    let list = std::env::var("AEZ_LIST").unwrap();
+    let plan = silent(|job| gamma::plan(&Lines::of(&store), &store.inst, &store.broken(), &list, job)).unwrap();
+    let p = &plan.preview;
+    println!("{:?}\n{} -> {}\nmới {:?}\nđổi {:?}\nsửa {:?}\nfile {} moddb {} khác {} sẵn {}\ngiữ {:?}\nthay {} {:?}\nnews {}", start.elapsed(), p.from, p.to, p.new_mods, p.changed_mods, p.mended,
+        p.files, p.from_moddb, p.from_elsewhere, p.at_hand, p.kept, p.replaced.len(), &p.replaced[..p.replaced.len().min(12)], p.news.len());
+}
