@@ -203,6 +203,20 @@ fn private_files_stay_here() {
     }
 }
 
+/// A mod of G.A.M.M.A. under last month's number is not the player's to give away.
+#[test]
+fn an_old_number_does_not_make_a_mod_ones_own() {
+    let server = Server::new();
+    let list = MINE.replace("+1- Guns - A", "+7- Guns - A\r\n+8- My own");
+    let mut mods = MINE_MODS.to_vec();
+    mods.push(("7- Guns - A/gamedata/configs/a.ltx", b"older guns"));
+    mods.push(("8- My own/gamedata/configs/m.ltx", b"mine"));
+    let mut a = Pc::new(server.0.path(), &list, &mods);
+    assert_eq!(a.push().unwrap().mods, 2);
+    assert!(!server.files().iter().any(|f| f.contains("Guns")));
+    assert!(server.files().iter().any(|f| f.contains("8- My own")));
+}
+
 /// The same person on a PC without the mods, for example after Windows was set up again.
 #[test]
 fn another_pc_does_not_wipe_out_the_mods() {

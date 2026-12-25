@@ -304,7 +304,7 @@ fn renumber(laid: Laid, names: &HashMap<String, String>) -> Laid {
 }
 
 /// A name without its number.
-fn unnumbered(name: &str) -> &str {
+pub(crate) fn unnumbered(name: &str) -> &str {
     match name.split_once("- ") {
         Some((number, rest)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => rest,
         _ => name,
@@ -463,6 +463,7 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
     let listed: HashSet<String> = store.0.iter().map(|l| key(&l.name)).collect();
     let broken: HashSet<String> = broken.iter().map(|n| key(n)).collect();
     let (mut parcels, mut renames) = (Vec::new(), Vec::new());
+    let mut thrown_out = HashSet::new();
     for row in &new_rows {
         let folder = row.folder();
         // Another title at the same address is the same mod renamed, unless several share the address.
@@ -475,6 +476,7 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
         let parcel = |old_folder| Parcel { row: row.clone(), old_folder, archive: Archive::Wanted };
         // No folder and no line: the player threw it out, so it stays out.
         if gone && old.is_some_and(|o| !listed.contains(&key(&folder)) && !listed.contains(&key(&o.folder()))) {
+            thrown_out.extend(old.iter().map(|o| key(&o.folder())).chain([key(&folder)]));
             continue;
         }
         match old {
@@ -515,6 +517,9 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
         let (old, new) = (before.get(path), after.get(path));
         let (folder, _) = new.or(old).expect("in one of them");
         if let Some(name) = folder {
+            if thrown_out.contains(&key(name)) {
+                continue;
+            }
             if arriving.contains(&key(name)) {
                 over.entry(key(name)).or_default().extend(new.map(|(_, b)| b.clone()));
                 continue;

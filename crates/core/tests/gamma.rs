@@ -357,6 +357,18 @@ fn one_visit_for_one_archive_and_none_for_a_mod_thrown_out() {
     assert_eq!(world.visits.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!((world.mod_file("4- C - X/gamedata/1.ltx").unwrap(), world.mod_file("5- D - X/gamedata/2.ltx").unwrap()), ("1".into(), "2".into()));
     assert!(!world.root().join("mods/3- B - X").exists());
+
+    // Nor in parts, when only the files laid over it change.
+    fs::remove_dir_all(world.root().join("mods/2- A - X")).unwrap();
+    let list = fs::read_to_string(world.store.inst.modlist_path()).unwrap();
+    let list: String = list.split_inclusive('\n').filter(|l| !l.contains("2- A - X")).collect();
+    fs::write(world.store.inst.modlist_path(), list).unwrap();
+    world.store = Store::open(Instance::open(&world.root()).unwrap()).unwrap().0;
+    world.commit(DEF, &[("G.A.M.M.A/modpack_addons/2- A - X/gamedata/over.ltx", Some("over2\nx\n"))]);
+    let list = world.write_rows(&rows);
+    world.update(&list).unwrap();
+    assert!(!world.root().join("mods/2- A - X").exists());
+    assert!(!world.list().iter().any(|l| l.contains("2- A - X")));
 }
 
 /// The installer lost a download and left an empty folder, as happened on 25/12/2026.

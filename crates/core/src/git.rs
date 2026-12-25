@@ -376,14 +376,14 @@ impl Repo {
         let user = |token: &str| crate::web::get("https://api.github.com/user", Some(token));
         let (mut name, mut token) = self.git.stored(ask, job)?.ok_or_else(none)?;
         let mut about = user(&token);
-        if ask && about.as_ref().is_err_and(|e| e.detail.contains("401")) {
+        if ask && about.as_ref().is_err_and(|e| e.detail.contains("error: 401")) {
             // The store would hand out the same dead sign-in for ever.
             self.git.tell("reject", &name, &token);
             (name, token) = self.git.stored(true, job)?.ok_or_else(none)?;
             about = user(&token);
         }
         let about = about.map_err(|e| {
-            if e.detail.contains("401") { Error::with("Đăng nhập GitHub đã hết hạn. Hãy đăng nhập lại.", e.detail) } else { e }
+            if e.detail.contains("error: 401") { Error::with("Đăng nhập GitHub đã hết hạn. Hãy đăng nhập lại.", e.detail) } else { e }
         })?;
         let about: serde_json::Value = serde_json::from_str(&about).explain("GitHub trả lời không đọc được.")?;
         let login = about["login"].as_str().unwrap_or_default().to_string();

@@ -59,13 +59,52 @@ impl Output {
     }
 }
 
+/// A program with everything it starts itself. Git leaves the talking and the signing in to others,
+/// and those would live on, holding the pipes open, if only Git were ended.
+struct Family {
+    child: Child,
+    #[cfg(windows)]
+    group: windows_sys::Win32::Foundation::HANDLE,
+}
+impl Family {
+    fn of(child: Child) -> Self {
+        #[cfg(windows)]
+        // SAFETY: plain calls with a handle that `child` keeps open; a group that could not be made is null.
+        let group = unsafe {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+            let group = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if !group.is_null() {
+                AssignProcessToJobObject(group, child.as_raw_handle());
+            }
+            group
+        };
+        Self { child, #[cfg(windows)] group }
+    }
+    fn end(&mut self) {
+        #[cfg(windows)]
+        // SAFETY: the group is this value's own and open until it is dropped.
+        unsafe {
+            if !self.group.is_null() {
+                windows_sys::Win32::System::JobObjects::TerminateJobObject(self.group, 1);
+            }
+        }
+        let _ = self.child.kill();
+    }
+}
 /// Ends the program when the work is given up on the way, so nothing goes on unseen.
-struct Guard(Child);
-impl Drop for Guard {
+impl Drop for Family {
     fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            self.end();
+            let _ = self.child.wait();
+        }
+        #[cfg(windows)]
+        // SAFETY: closed once, here.
+        unsafe {
+            if !self.group.is_null() {
+                windows_sys::Win32::Foundation::CloseHandle(self.group);
+            }
         }
     }
 }
@@ -105,10 +144,10 @@ impl<'a> Job<'a> {
         let name = command.get_program().to_string_lossy().rsplit(['/', '\\']).next().unwrap_or_default().to_string();
         quiet(command).stdout(Stdio::piped()).stderr(Stdio::piped())
             .stdin(if feed.is_some() { Stdio::piped() } else { Stdio::null() });
-        let mut child = Guard(command.spawn().explain(format!("Không chạy được {name}."))?);
-        let mut stdout = child.0.stdout.take().expect("piped");
-        let mut stderr = child.0.stderr.take().expect("piped");
-        let stdin = child.0.stdin.take();
+        let mut family = Family::of(command.spawn().explain(format!("Không chạy được {name}."))?);
+        let mut stdout = family.child.stdout.take().expect("piped");
+        let mut stderr = family.child.stderr.take().expect("piped");
+        let stdin = family.child.stdin.take();
         let said: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let (bytes, fed) = std::thread::scope(|scope| {
             let out = scope.spawn(move || {
@@ -117,7 +156,7 @@ impl<'a> Job<'a> {
                 bytes
             });
             let said = &said;
-            scope.spawn(move || {
+            let err = scope.spawn(move || {
                 let mut meter = false;
                 read_lines(&mut stderr, |line, is_meter| {
                     if shown.is_some() {
@@ -139,7 +178,7 @@ impl<'a> Job<'a> {
                     let mut stdin = std::io::BufWriter::with_capacity(1 << 20, stdin);
                     let fed = feed(&mut stdin);
                     if fed.is_err() {
-                        let _ = child.0.kill();
+                        family.end();
                         let _ = stdin.into_parts();
                         fed
                     } else {
@@ -148,20 +187,17 @@ impl<'a> Job<'a> {
                 }
                 _ => Ok(()),
             };
-            // Wait here, watching for the stop button.
-            loop {
-                match child.0.try_wait() {
-                    Ok(Some(_)) | Err(_) => break,
-                    Ok(None) if self.stopped() => {
-                        let _ = child.0.kill();
-                        break;
-                    }
-                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(15)),
+            // Wait here, watching for the stop button, until nobody holds the pipes any more.
+            while matches!(family.child.try_wait(), Ok(None)) || !out.is_finished() || !err.is_finished() {
+                if self.stopped() {
+                    family.end();
+                    break;
                 }
+                std::thread::sleep(std::time::Duration::from_millis(15));
             }
             (out.join().unwrap_or_default(), fed)
         });
-        let status = child.0.wait().explain(format!("{name} dừng giữa chừng."))?;
+        let status = family.child.wait().explain(format!("{name} dừng giữa chừng."))?;
         self.check()?;
         let said = said.into_inner().unwrap_or_else(|e| e.into_inner()).join("\n");
         if status.success() {
@@ -214,6 +250,24 @@ fn read_lines(from: &mut dyn Read, mut each: impl FnMut(&str, bool)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The program that hangs is not the one that was started, as with Git and its sign-in window.
+    #[test]
+    #[cfg(windows)]
+    fn stops_what_the_program_started_too() {
+        let stop = AtomicBool::new(false);
+        let start = std::time::Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                stop.store(true, Ordering::Relaxed);
+            });
+            let mut command = Command::new("cmd");
+            command.args(["/c", "ping -n 20 127.0.0.1"]);
+            assert!(Job::new(&stop, &|_| ()).run(&mut command, None, None).is_err());
+        });
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
 
     #[test]
     fn tells_meters_from_lines() {

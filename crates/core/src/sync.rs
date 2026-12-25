@@ -5,6 +5,7 @@
 //! that do not come with G.A.M.M.A. are uploaded; the others everybody already has.
 use crate::archive::safe_path;
 use crate::error::{Error, Explain, Result};
+use crate::gamma::unnumbered;
 use crate::git::{Git, Person, Repo, Source, TreeFile};
 use crate::hash::{self, Cache, Wanted};
 use crate::instance::Instance;
@@ -320,7 +321,10 @@ impl Sync {
         let me = format!("{PEOPLE}/{}", person.login);
         let gamma = crate::gamma::names(&self.inst)?;
         let active: Vec<String> = store.0.iter().filter(|l| l.on && !l.name.ends_with(SEPARATOR)).map(|l| l.name.clone()).collect();
-        let (theirs, mut mine): (Vec<String>, Vec<String>) = active.into_iter().partition(|n| gamma.contains(&key(n)));
+        // A mod an update could not fetch keeps its old number for a while; it is still not the player's own.
+        let titles: HashSet<&str> = gamma.iter().filter(|n| unnumbered(n) != n.as_str()).map(|n| unnumbered(n)).collect();
+        let (theirs, mut mine): (Vec<String>, Vec<String>) = active.into_iter()
+            .partition(|n| gamma.contains(&key(n)) || (unnumbered(n) != n.as_str() && titles.contains(unnumbered(&key(n)))));
         if let Some(bad) = mine.iter().find(|n| check_name(n).ok().as_ref() != Some(*n)) {
             return Err(Error::new(format!("Tên mod \"{bad}\" có ký tự lạ nên không đẩy lên được. Hãy đổi tên nó.")));
         }
