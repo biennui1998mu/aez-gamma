@@ -29,6 +29,9 @@
 - Danh sách tải có md5: `https://stalker-gamma.com/api/client/v1/mods/list`, giống hệt `mods.txt` đã cài.
 - App nhớ commit đã lắp ở `.aez\gamma.json`. GAMMA Launcher chạy sau app thì HEAD của clone đổi, khi đó lấy HEAD làm chuẩn.
 - Kiểm với bản cài thật, chỉ đọc: giải nén lại 307 file trong `downloads` bằng code của app thì không thiếu file nào so với thư mục mod; giả bản đang cài là 12/09/2026 thì app tính ra 6 mod mới, 2 mod đổi, 240 file lẻ, giữ 19 file (exe xrRazom, MCM), hết 5 giây.
+- **Số thứ tự đổi khi nhóm GAMMA chèn một dòng.** Tên thư mục có số, nên app đổi tên thư mục, dời file đè trong clone theo số mới, và bỏ dòng số cũ. Tải hụt mod vừa đổi số thì giữ thư mục số cũ, vẫn bật.
+- 85 dòng ModDB dùng chung 28 file; mỗi file chỉ tải một lần. 12 dòng ghi cùng một địa chỉ giữ chỗ (`/addons/start/222467`), nên không được nhận dạng mod chỉ bằng địa chỉ.
+- `appdata\shaders_cache` xóa sau khi cập nhật và sau khi hoàn tác cập nhật; không nằm trong phần hoàn tác, vì game tạo lại ngay lần mở sau.
 - Vài thư mục mod ghi trong danh sách của GAMMA không có trong file nén (tác giả đổi file); bộ cài gốc bỏ qua, app cũng vậy.
 - **ModDB trong cửa sổ app: được.** Trang `/addons/start/<id>` tự tải sau vài giây, thử với 2 mod thật, đúng md5, không hiện ô hỏi người. `curl` vào thẳng trang đó thì bị 403.
 - Mạng chặn ModDB theo tên miền thì app hỏi địa chỉ ở 1.1.1.1 và mở cửa sổ ModDB bằng địa chỉ đó; chặn kiểu khác thì báo bật VPN. **Chưa thử được cảnh bị chặn thật:** lúc làm, mạng ở đây vào thẳng được.
@@ -40,6 +43,8 @@
 - Đăng nhập bằng Git Credential Manager (trình duyệt). App không giữ mật khẩu hay token.
 - Commit ghi địa chỉ `noreply` của GitHub, không ghi email thật. `meta.ini` được bỏ đường dẫn máy trước khi đẩy.
 - Mod tự thêm đang bật của anh Sơn: 35 mod, khoảng 13,8 GB.
+- **Không bao giờ đẩy, cũng không nhận:** `appdata/` (save, cài đặt, ảnh chụp), `bin/`, `axr_options.ltx` (MCM), `user.ltx`, file save, chương trình, thư mục bắt đầu bằng dấu chấm. Repo đang công khai và lịch sử không xóa được, nên thêm loại file mới vào danh sách đẩy thì phải diễn tập với một repo riêng trước (`repo` trong `settings.json`) và đọc `files.txt`.
+- Máy không có mod đang nằm trên GitHub của cùng tài khoản thì app hỏi trước khi bỏ chúng (máy mới cài lại, máy bạn).
 - Người lấy list: mod của mình không có trong list thì tắt, không xóa.
 
 ## Kết quả giai đoạn 0 (26/12/2026)
@@ -60,6 +65,8 @@
 
 - Mọi thao tác ghi bắt đầu bằng `Store::prepare()`: trả lại việc bị tắt giữa chừng trước, rồi mới tính toán. Tính trước rồi mới trả lại sẽ ghi ra danh sách sai.
 - Nhật ký **đọc không được** khác với **không có**. File bị khóa thì chờ rồi báo lỗi, không mở tiếp như máy mới.
+- File đang bị trình diệt virus đọc thì Windows báo mã 32, không phải "từ chối"; đổi tên phải chờ cả hai loại.
+- Đưa lại không được thì **không xóa** `.aez\ready`: trong đó có thể đang là thư mục mod của người chơi.
 - Không ghi được nhật ký ở bước cuối thì trả mọi thứ về cũ, để chữ "chưa làm được" luôn đúng.
 - Từ lúc bấm Chơi tới lúc game hiện (đo 1,3 giây với 624 mod) chưa có tiến trình game, nên phải tự nhớ cờ `running` để khóa thao tác ghi.
 
