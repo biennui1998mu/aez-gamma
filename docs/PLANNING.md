@@ -19,7 +19,8 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 | `apply` | Dựng ở chỗ tạm, kiểm, rồi mới thay; có nhật ký để chạy lại hoặc lùi |
 | `doctor` | Tìm mod thiếu, rỗng, sai; đề nghị cách sửa |
 | `launch` | Nạp mod ảo rồi mở game |
-| `pack` / `coop` | Gói đồng bộ, mã CRC config, so hai máy |
+| `sync`, `git`, `hash` | Đẩy và lấy list qua repo GitHub, dấu vân tay file, so config hai máy |
+| `job`, `web` | Chạy chương trình ngoài có nhật ký, dừng được; tải bằng curl |
 
 ## Quy tắc không được phá
 
@@ -32,28 +33,31 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 
 ## Đang làm: các chặng
 
-**Chặng 0 xong, chặng 1 xong phần code (26/12/2026)**, chờ anh Sơn dùng thử trên bản cài thật. Số đo ở [NOTES.md](NOTES.md).
+**Chặng 0, 1, 2 và phần đồng bộ của chặng 3 xong phần code (26/12/2026)**, chờ anh Sơn dùng thử trên bản cài thật. Số đo ở [NOTES.md](NOTES.md).
 
 | Chặng | Kết quả dùng được |
 |---|---|
 | 0. Thử kỹ thuật | Trả lời bằng số: mở game bằng `usvfs` từ Rust; tải ModDB trong WebView2 của Tauri tới đúng thư mục; danh sách 900 dòng kéo mượt |
 | 1. Dùng trên máy anh Sơn | Nhận bản cài có sẵn, nút Chơi, danh sách mod, kéo thả cài mod + FOMOD, sắp xếp, hoàn tác, kiểm mod thiếu/rỗng |
 | 2. Cập nhật GAMMA | Tính thay đổi, tải, kiểm, thay an toàn, gộp danh sách, sửa mod thiếu |
-| 3. Máy bạn | Cài từ đầu, gói đồng bộ `.aez`, bộ cài `.exe` |
+| 3. Máy bạn | Đồng bộ qua GitHub (xong), bộ cài `.exe` (xong), cài GAMMA từ đầu (chưa) |
 | 4. Co-op | So config hai máy, chỉ bên cần sửa; tự cập nhật app |
 
 ## Còn lại
 
 - Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).
 - Kéo file từ Explorer vào cửa sổ bằng tay (mới giả lập sự kiện thả file).
-- Chặng 2 trở đi.
+- Chạy một bản cập nhật GAMMA thật trên bản cài thật (hiện chưa có bản mới để chạy).
+- Cài GAMMA từ đầu trên máy trắng, kiểm co-op, app tự cập nhật.
 
 ## Quyết định
 
 - **Mod đơn giản cài ngay khi thả**, không hỏi; chỉ hỏi khi có lựa chọn, đã có bản cũ, hoặc đang có mod trống mà file có thể lấp vào.
 - **Nạp mod:** thử `usvfs` trực tiếp ở chặng 0. Không ổn thì gọi `ModOrganizer.exe` chạy ngầm. Không chép mod vào thư mục game.
 - **Giấy phép:** `usvfs` là GPL-3.0 nên app theo GPL-3.0.
-- **Gói đồng bộ chỉ chứa danh sách** (tên, link, md5, lựa chọn FOMOD, thứ tự, cấu hình), không chứa file mod của tác giả khác.
+- **Đồng bộ chứa cả file của mod tự thêm** (anh Sơn quyết 26/12/2026, thay quyết định cũ "chỉ chứa danh sách"). Mod có sẵn trong GAMMA thì chỉ ghi tên, ai cũng có sẵn.
+- **Không đưa chương trình (`.exe`, `.dll`, `.bat`...) qua đồng bộ,** cả khi đẩy lẫn khi lấy: ai ghi được vào repo thì không được chạy mã trên máy người khác. Hệ quả: exe xrRazom vẫn phải cài tay.
+- **File để nguyên, không nén thành gói:** đổi một mod thì chỉ gửi phần đổi, xem được trên GitHub. Không dùng Git LFS vì hạn mức băng thông miễn phí nhỏ hơn một lần tải của nhóm.
 - **Thử nghiệm trên bản sao.** `G:\Anomaly` và `G:\GAMMA` chỉ đọc cho tới khi anh Sơn cho phép app ghi.
 
 ## Rủi ro

@@ -17,11 +17,15 @@ Chuyện thật tối 25/12, app phải làm cho không xảy ra nữa:
 3. Hai máy cùng 624 mod, cùng tên, cùng thứ tự, vẫn bị host từ chối vì nội dung config khác nhau. So tên là không đủ.
 4. Hai máy cài cùng một mod nhưng tick lựa chọn FOMOD khác nhau (SoulCrystal).
 
+Bổ sung 26/12/2026:
+
+> lấy github để làm db, up mod lên đấy, link repo: https://github.com/biennui1998mu/gamma-mods … App sẽ kéo list mod về để mấy thằng không cần phải tự down nữa, up cả sắp xếp nữa, sẽ có nút đồng bộ lên github, ấn thì commit + push thẳng lên main, nhưng sẽ lưu riêng folder mà người push, hơi nặng nhưng chịu khó. Làm lại giao diện cho đẹp tý, gammar mà có update thì cũng sẽ báo rồi update ở đấy, có zone hiển thị cli update, download thì tốt, khi update thì phải mở vpn, nếu bạn bypass qua cái đấy được thi tốt, không thì để mọi người mở vpn bình thường cũng được.
+
 ## Phạm vi
 
-**Có:** cài mới từ đầu; nhận bản cài có sẵn; một nút Chơi; danh sách mod (bật/tắt, kéo sắp xếp, nhóm, tìm, hoàn tác); kéo thả file zip/7z/rar để cài, có FOMOD; cập nhật GAMMA; kiểm và sửa mod thiếu/hỏng; gói đồng bộ cho bạn; kiểm co-op; bộ cài `.exe`.
+**Có:** cài mới từ đầu; nhận bản cài có sẵn; một nút Chơi; danh sách mod (bật/tắt, kéo sắp xếp, nhóm, tìm, hoàn tác); kéo thả file zip/7z/rar để cài, có FOMOD; cập nhật GAMMA; kiểm và sửa mod thiếu/hỏng; đồng bộ list và file mod tự thêm qua repo GitHub của nhóm; kiểm co-op; bộ cài `.exe`.
 
-**Không:** vượt captcha hay chống bot của ModDB; phân phát lại file mod của tác giả khác; tài khoản, máy chủ riêng; game khác; Linux.
+**Không:** vượt captcha hay chống bot của ModDB; phân phát lại file mod có sẵn trong G.A.M.M.A.; tài khoản, máy chủ riêng; game khác; Linux.
 
 ## Tiêu chí nghiệm thu
 
@@ -32,10 +36,14 @@ Chuyện thật tối 25/12, app phải làm cho không xảy ra nữa:
 5. Xóa nội dung một mod GAMMA trong bản thử: app phát hiện, nói tên mod, bấm Sửa là đủ lại, đúng md5.
 6. Ngắt mạng hoặc tắt app giữa lúc cập nhật: bản đang chơi vẫn nguyên và chơi được; mở lại thì tải tiếp.
 7. Sau khi cập nhật GAMMA: mod tự thêm, thứ tự, MCM và exe xrRazom còn nguyên.
+10. Bấm Đồng bộ lên GitHub: mod tự thêm đang bật và thứ tự lên `main`, chỉ trong thư mục của người bấm. Dừng giữa chừng thì list cũ của người đó vẫn lấy được, lần sau đẩy tiếp phần còn lại.
+11. Bấm Lấy list của một người: xem trước sẽ thêm, đổi, tắt gì; xong thì danh sách giống máy người đó; hoàn tác được.
+12. GAMMA có bản mới thì app báo ở màn Chơi, cập nhật tại chỗ, thấy được lệnh và tiến độ, có nút Dừng.
 8. Máy bạn chưa có gì: cài app, mở gói đồng bộ, bấm một nút, chỉ phải chọn ổ và tick ô xác minh khi ModDB hỏi.
 9. Hai máy lệch config: app nói tên mod lệch và bên nào cần sửa, trước khi vào phòng.
 
 ## Câu hỏi còn mở
 
 - 34 mod tự thêm lấy từ đâu (link gốc)? App nhập từ `meta.ini` và `G:\Download`, thiếu link thì hỏi người tạo gói.
+- Repo mod nên để công khai hay riêng? Đang công khai, chứa mod của nhiều tác giả.
 - Có đưa app lên GitHub để bạn tải và tự cập nhật không? Cần anh Sơn đồng ý trước khi tạo repo.

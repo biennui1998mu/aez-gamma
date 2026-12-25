@@ -22,6 +22,26 @@
 
 **Dữ liệu thử có sẵn:** `D:\OneDrive\Desktop\AEZ_coop_check.zip` (danh sách mod, mã 7.068 file config và log của máy host).
 
+## Cập nhật GAMMA (kiểm 26/12/2026)
+
+- **GAMMA ra bản mới bằng commit, không bằng số phiên bản:** file `version` đứng ở 920 từ 02/2025, còn `Grokitach/Stalker_GAMMA` vẫn có commit mới (mới nhất lúc kiểm: `91ad391`, 17/12/2026). App ghi bản đang cài bằng ngày và mã commit.
+- Ba clone ở `.Grok's Modpack Installer\resources` là gốc để so: `Stalker_GAMMA`, `gamma_large_files_v2`, `teivaz_anomaly_gunslinger`. File trong clone là CRLF (autocrlf), nên so phải bỏ CR. Thứ tự đè: large files < teivaz (mod 312) < `modpack_addons`.
+- Danh sách tải có md5: `https://stalker-gamma.com/api/client/v1/mods/list`, giống hệt `mods.txt` đã cài.
+- App nhớ commit đã lắp ở `.aez\gamma.json`. GAMMA Launcher chạy sau app thì HEAD của clone đổi, khi đó lấy HEAD làm chuẩn.
+- Kiểm với bản cài thật, chỉ đọc: giải nén lại 307 file trong `downloads` bằng code của app thì không thiếu file nào so với thư mục mod; giả bản đang cài là 12/09/2026 thì app tính ra 6 mod mới, 2 mod đổi, 240 file lẻ, giữ 19 file (exe xrRazom, MCM), hết 5 giây.
+- 7 thư mục mod ghi trong danh sách của GAMMA không có trong file nén (tác giả đổi file); bộ cài gốc bỏ qua, app cũng vậy.
+- **ModDB trong cửa sổ app: được.** Trang `/addons/start/<id>` tự tải sau vài giây, thử với 2 mod thật, đúng md5, không hiện ô hỏi người. `curl` vào thẳng trang đó thì bị 403.
+- Mạng chặn ModDB theo tên miền thì app hỏi địa chỉ ở 1.1.1.1 và mở cửa sổ ModDB bằng địa chỉ đó; chặn kiểu khác thì báo bật VPN. **Chưa thử được cảnh bị chặn thật:** lúc làm, mạng ở đây vào thẳng được.
+
+## Đồng bộ qua GitHub
+
+- Repo: `nguoi-choi/<tên GitHub>/{list.json, files.txt, modlist.txt, mods/<mod>/...}`. Đang đẩy dở thì file nằm ở `dang-tai/<mã>`, xong mới thay cả thư mục trong một commit, nên list cũ luôn lấy được.
+- GitHub giới hạn: file dưới 100 MB, mỗi lần push dưới 2 GB (app chia 700 MB), nên giữ repo dưới 10 GB. Lịch sử giữ mọi bản cũ, nên repo chỉ to thêm.
+- Đăng nhập bằng Git Credential Manager (trình duyệt). App không giữ mật khẩu hay token.
+- Commit ghi địa chỉ `noreply` của GitHub, không ghi email thật. `meta.ini` được bỏ đường dẫn máy trước khi đẩy.
+- Mod tự thêm đang bật của anh Sơn: 35 mod, khoảng 13,8 GB.
+- Người lấy list: mod của mình không có trong list thì tắt, không xóa.
+
 ## Kết quả giai đoạn 0 (26/12/2026)
 
 1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Kaspersky đang chạy trên máy anh Sơn không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Mở game thật bằng app: được** (anh Sơn cho phép, 26/12/2026): vào menu chính GAMMA 0.9.5.1 với xrRazom v1.5, `FS: 116798 files cached 73 archives`, không lỗi nặng, thoát sạch, `modlist.txt` không đổi. Log qua MO2 lúc 22:21 ngày 25/12 là 111.698 file; phần tăng đến từ GIMP 461, SSS 190, Atmospherics 290 cài lại sau đó. Chưa chơi vào màn, chưa thử co-op.
@@ -32,8 +52,8 @@
 
 ## Cách kiểm app
 
-- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered` vào địa chỉ. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
-- App thật: đặt `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` rồi điều khiển qua cổng đó. Thư mục đang chọn nằm ở `%APPDATA%\vn.anhemzone.launcher\settings.json`; trỏ nó vào bản GAMMA giả khi thử thao tác ghi.
+- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered`, `?signedout`, `?uninvited`, `?nobody`, `?offline`, `?blocked`, `?left`, `?slow` vào địa chỉ. Ảnh nền giả ở `sandbox/scene0.jpg`, tạo bằng test `views` trong `crates/core/tests/real.rs`. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
+- App thật: đặt `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` rồi điều khiển qua cổng đó. Thư mục đang chọn nằm ở `%APPDATA%\vn.anhemzone.launcher\settings.json`; trỏ nó vào bản GAMMA giả khi thử thao tác ghi. Thêm `repo` (thư mục của một repo git trần) và `list` (file danh sách tải) để thử đồng bộ và cập nhật mà không đụng GitHub.
 - `crates/probe` chép thành `bin\AnomalyDX11AVX.exe` thì đóng vai game, tự chạy 14 giây và ghi `report.txt`.
 
 ## Bài học từ review (26/12/2026)
@@ -46,7 +66,7 @@
 ## Quy tắc riêng
 
 - `G:\Anomaly`, `G:\GAMMA`, `G:\Download` chỉ đọc cho tới khi anh Sơn cho phép.
-- Không push, không tạo repo GitHub khi anh Sơn chưa đồng ý.
+- Không push mã của app, không tạo repo GitHub khi anh Sơn chưa đồng ý. Đẩy mod và list lên `biennui1998mu/gamma-mods` thì anh Sơn đã đồng ý (26/12/2026).
 
 ## So config với máy host (26/12/2026)
 
