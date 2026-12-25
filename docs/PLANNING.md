@@ -44,7 +44,7 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 
 ## Còn lại
 
-- Mở game thật bằng app một lần (chưa làm; mới thử với game giả).
+- Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).
 - Kéo file từ Explorer vào cửa sổ bằng tay (mới giả lập sự kiện thả file).
 - Chặng 2 trở đi.
 

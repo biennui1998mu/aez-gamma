@@ -24,7 +24,7 @@
 
 ## Kết quả giai đoạn 0 (26/12/2026)
 
-1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Kaspersky đang chạy trên máy anh Sơn không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Chưa mở game thật bằng app.**
+1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Kaspersky đang chạy trên máy anh Sơn không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Mở game thật bằng app: được** (anh Sơn cho phép, 26/12/2026): vào menu chính GAMMA 0.9.5.1 với xrRazom v1.5, `FS: 116798 files cached 73 archives`, không lỗi nặng, thoát sạch, `modlist.txt` không đổi. Log qua MO2 lúc 22:21 ngày 25/12 là 111.698 file; phần tăng đến từ GIMP 461, SSS 190, Atmospherics 290 cài lại sau đó. Chưa chơi vào màn, chưa thử co-op.
 2. **Tải trong cửa sổ web của app: được.** Trang giả có nút tải, trang chờ, chuyển hướng: file 30 MB vào đúng thư mục chỉ định, giống từng byte, không hiện hộp lưu (`src-tauri/examples/download.rs`). Chưa thử với ModDB thật.
 3. **Danh sách 858 dòng: mượt.** Trong cửa sổ thật với bản cài thật, cuộn nhanh 240 khung: giữa 4,2 ms, tối đa 5,3 ms. Mở app tới lúc thấy danh sách: 1,8 giây (bản debug).
 
