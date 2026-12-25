@@ -18,9 +18,23 @@
 
 **ModDB:** có Cloudflare. Khi người dùng đã tick ô xác minh, trang `/addons/start/<id>` tự tải file. Trang mod ghi sẵn md5 và dung lượng.
 
-**Build:** Rust 1.100.1 GNU ở `E:\ADE\tools\bin\rust`, Tauri 2.13 đã build ra bộ cài NSIS (dự án Gaming House, ghi chú `planning/projects/gaming-house/notes/desktop-rust.md`). File chạy bản GNU có hai manifest, phải xử lý trước khi phát hành.
+**Build:** Rust 1.100.1 GNU ở `E:\ADE\tools\bin\rust`, Tauri 2.13 đã build ra bộ cài NSIS (dự án Gaming House, ghi chú `planning/projects/gaming-house/notes/desktop-rust.md`). GCC tự nhét thêm một manifest; `src-tauri/build.rs` thay nó bằng một file rỗng cùng tên, nên file chạy còn đúng một manifest.
 
 **Dữ liệu thử có sẵn:** `D:\OneDrive\Desktop\AEZ_coop_check.zip` (danh sách mod, mã 7.068 file config và log của máy host).
+
+## Kết quả giai đoạn 0 (26/12/2026)
+
+1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Windows Defender không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Chưa mở game thật bằng app.**
+2. **Tải trong cửa sổ web của app: được.** Trang giả có nút tải, trang chờ, chuyển hướng: file 30 MB vào đúng thư mục chỉ định, giống từng byte, không hiện hộp lưu (`src-tauri/examples/download.rs`). Chưa thử với ModDB thật.
+3. **Danh sách 858 dòng: mượt.** Trong cửa sổ thật với bản cài thật, cuộn nhanh 240 khung: giữa 4,2 ms, tối đa 5,3 ms. Mở app tới lúc thấy danh sách: 1,8 giây (bản debug).
+
+**Cửa sổ và game tách nhau:** đóng app khi game đang chạy thì game vẫn chạy; mở lại app thấy "Game đang chạy" và mở khóa khi game thoát.
+
+## Cách kiểm app
+
+- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered` vào địa chỉ. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
+- App thật: đặt `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` rồi điều khiển qua cổng đó. Thư mục đang chọn nằm ở `%APPDATA%\vn.anhemzone.launcher\settings.json`; trỏ nó vào bản GAMMA giả khi thử thao tác ghi.
+- `crates/probe` chép thành `bin\AnomalyDX11AVX.exe` thì đóng vai game, tự chạy 14 giây và ghi `report.txt`.
 
 ## Quy tắc riêng
 

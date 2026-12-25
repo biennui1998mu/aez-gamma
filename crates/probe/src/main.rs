@@ -8,7 +8,7 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // Started by the launcher itself, it gets the game's arguments and stands in `bin`.
     if args.first().is_none_or(|a| a.starts_with('-')) {
-        args = ["..", "../../report.txt", "6"].map(String::from).to_vec();
+        args = ["..", "../../report.txt", "14"].map(String::from).to_vec();
     }
     let mut args = args.into_iter();
     let game = args.next().expect("game folder");
