@@ -32,6 +32,8 @@ struct Inner {
     store: Option<Store>,
     conflicts: Option<Conflicts>,
     package: Option<Package>,
+    /// Mods without files when the package was opened: it may be meant to mend one of them.
+    broken: Vec<String>,
     running: bool,
 }
 
@@ -52,6 +54,15 @@ impl Inner {
     fn store(&mut self) -> Result<&mut Store> {
         self.store.as_mut().ok_or_else(|| Error::new("Hãy chọn thư mục GAMMA trước."))
     }
+
+    /// The store, for changing it. From the click on play until the game's window appears there is
+    /// no game process yet, but the mods are being loaded from the very folders a change would move.
+    fn store_to_change(&mut self) -> Result<&mut Store> {
+        if self.running {
+            return Err(Error::new("Game đang mở. Hãy thoát game rồi làm lại."));
+        }
+        self.store()
+    }
 }
 
 #[derive(Serialize)]
@@ -66,6 +77,8 @@ struct Snapshot {
     exe: Option<String>,
     exes: Vec<String>,
     spacewar: bool,
+    /// A change that was cut off and has just been put back.
+    recovered: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -96,6 +109,7 @@ fn snapshot(inner: &Inner) -> Snapshot {
         exe: inner.settings.exe.clone(),
         exes: inst.map(|i| launch::choices(&i.game_dir)).unwrap_or_default(),
         spacewar: inst.is_some_and(|i| steam_id(&inner.settings, i).as_deref() == Some("480")),
+        recovered: None,
     }
 }
 
@@ -111,7 +125,7 @@ async fn change(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<()> + Sen
     work(app, |_, state| {
         let mut inner = state.lock();
         inner.conflicts = None;
-        job(inner.store()?)?;
+        job(inner.store_to_change()?)?;
         Ok(snapshot(&inner))
     })
     .await
@@ -130,6 +144,9 @@ fn save_settings(app: &AppHandle, settings: &Settings) -> Result<()> {
 }
 
 fn open_store(inner: &mut Inner, folder: &Path) -> Result<Option<String>> {
+    if inner.running {
+        return Err(Error::new("Game đang mở. Hãy thoát game rồi làm lại."));
+    }
     let (store, recovered) = Store::open(Instance::open(folder)?)?;
     package::clear_work(&store.inst);
     inner.conflicts = None;
@@ -166,7 +183,12 @@ async fn start(app: AppHandle) -> Result<Start> {
             });
             if let Some(folder) = folder {
                 match open_store(&mut inner, &folder) {
-                    Ok(label) => recovered = label,
+                    Ok(label) => {
+                        recovered = label;
+                        if inner.store.as_ref().is_some_and(Store::history_lost) {
+                            problem = Some(Error::new("Nhật ký hoàn tác bị hỏng nên không hoàn tác được các lần đổi trước đây. Danh sách mod vẫn nguyên; bản cũ của mod còn trong .aez\\trash."));
+                        }
+                    }
                     Err(e) => problem = Some(e),
                 }
             }
@@ -205,12 +227,17 @@ async fn choose_archives(app: AppHandle) -> Result<Vec<PathBuf>> {
 async fn refresh(app: AppHandle) -> Result<Snapshot> {
     work(app, |_, state| {
         let mut inner = state.lock();
+        let mut recovered = None;
+        let running = inner.running;
         if let Some(store) = inner.store.as_mut() {
-            if store.reload()? {
+            if !running {
+                recovered = store.settle()?;
+            }
+            if store.reload()? || recovered.is_some() {
                 inner.conflicts = None;
             }
         }
-        Ok(snapshot(&inner))
+        Ok(Snapshot { recovered, ..snapshot(&inner) })
     })
     .await
 }
@@ -273,6 +300,8 @@ struct PackageView {
     questions: Option<View>,
     /// Installed mods this looks like a newer copy of.
     older: Vec<String>,
+    /// Installed mods that have no files, which this may be meant to mend.
+    broken: Vec<String>,
     notes: Vec<String>,
 }
 
@@ -299,6 +328,7 @@ fn view_package(inner: &mut Inner) -> Result<PackageView> {
         name: package.name.clone(),
         file: package.source.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         parts, questions, older,
+        broken: inner.broken.clone(),
         notes: package.notes.clone(),
     })
 }
@@ -311,9 +341,12 @@ async fn open_package(app: AppHandle, path: PathBuf) -> Result<PackageView> {
             if let Some(old) = inner.package.take() {
                 old.close();
             }
-            let store = inner.store()?;
-            store.inst.check_can_change()?;
-            (store.inst.clone(), store.next_id())
+            let store = inner.store_to_change()?;
+            store.prepare()?;
+            let broken = store.broken();
+            let found = (store.inst.clone(), store.next_id());
+            inner.broken = broken;
+            found
         };
         // Unpacking can take minutes; the list stays usable meanwhile.
         state.stop.store(false, Ordering::Relaxed);
@@ -407,9 +440,9 @@ async fn install(app: AppHandle, name: String, over: Option<String>) -> Result<I
     work(app, move |_, state| {
         let mut inner = state.lock();
         let inner = &mut *inner;
+        inner.store_to_change()?.prepare()?;
         let store = inner.store.as_mut().ok_or_else(|| Error::new("Hãy chọn thư mục GAMMA trước."))?;
         let package = inner.package.as_mut().ok_or_else(|| Error::new("Hãy kéo lại file mod vào."))?;
-        store.inst.check_can_change()?;
         let name = match over {
             Some(old) => old,
             None => {
@@ -455,7 +488,7 @@ async fn play(app: AppHandle, settings_window: bool) -> Result<Snapshot> {
         if inner.running {
             return Err(Error::new("Game đang mở rồi."));
         }
-        store.inst.check_can_change()?;
+        store.prepare()?;
         store.reload()?;
         let exe = if settings_window {
             launch::SETTINGS_WINDOW.to_string()

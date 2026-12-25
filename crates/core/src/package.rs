@@ -7,9 +7,10 @@ use crate::ini;
 use crate::instance::Instance;
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The record this app leaves in a mod folder, so another PC can install the mod the same way.
 pub const RECORD: &str = "aez-install.json";
@@ -134,7 +135,11 @@ fn name_from(source: &Path) -> String {
         let keep = parts.iter().rposition(|p| !p.bytes().all(|b| b.is_ascii_alphanumeric()) || !p.bytes().any(|b| b.is_ascii_digit())).unwrap_or(0);
         name = parts[..=keep].join("-");
     }
-    name.replace('_', " ").chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect::<String>().trim().to_string()
+    // The list gives these signs a meaning at the start of a line.
+    let name = name.trim_start_matches(['+', '-', '*', '#', ' ']);
+    let name: String = name.replace('_', " ").chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).take(120).collect();
+    let name = name.trim().trim_end_matches(['.', ' ']);
+    if name.is_empty() { "Mod mới".to_string() } else { name.to_string() }
 }
 
 /// A name without its version, for finding the older copy of the same mod.
@@ -150,29 +155,87 @@ fn bare(name: &str) -> String {
     out
 }
 
-/// Puts `from` at `to`, over whatever is there. Both lie on the same drive, so a link is enough.
-fn place_file(from: &Path, to: &Path) -> Result<()> {
+/// Files that already lie in the mod as a link to the unpacked copy.
+type Linked = HashSet<PathBuf>;
+
+/// Puts `from` at `to`, over whatever is there. Both lie on the same drive, so a link is enough;
+/// a file used twice is copied the second time, or editing one of the two would change both.
+fn place_file(from: &Path, to: &Path, linked: &mut Linked) -> Result<()> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).explain("Không tạo được thư mục của mod.")?;
     }
     if to.exists() {
         fs::remove_file(to).explain("Không thay được file của mod.")?;
     }
-    if fs::hard_link(from, to).is_err() {
+    if !linked.insert(from.to_path_buf()) || fs::hard_link(from, to).is_err() {
         fs::copy(from, to).explain("Không chép được file của mod. Ổ đĩa có thể đã đầy.")?;
     }
     Ok(())
 }
 
-fn place_folder(from: &Path, to: &Path) -> Result<()> {
+fn place_folder(from: &Path, to: &Path, linked: &mut Linked) -> Result<()> {
     for entry in walkdir::WalkDir::new(from) {
         let entry = entry.explain("Không đọc được file của mod.")?;
         if entry.file_type().is_file() {
             let rel = entry.path().strip_prefix(from).expect("below the start");
-            place_file(entry.path(), &to.join(rel))?;
+            place_file(entry.path(), &to.join(rel), linked)?;
         }
     }
     Ok(())
+}
+
+fn check_room(work: &Path, size: u64) -> Result<()> {
+    // Leave some room: the game and Windows need it too.
+    if free_space(work).is_some_and(|free| free < size.saturating_add(512 * 1024 * 1024)) {
+        return Err(Error::new(format!("Ổ đĩa không đủ chỗ. Mod này cần {:.1} GB.", size as f64 / 1e9)));
+    }
+    Ok(())
+}
+
+fn check_stop(stop: &AtomicBool) -> Result<()> {
+    if stop.load(Ordering::Relaxed) { Err(Error::new("Đã dừng.")) } else { Ok(()) }
+}
+
+/// Copies a dropped folder, after a look at whether that makes sense and fits.
+fn copy_folder(source: &Path, work: &Path, stop: &AtomicBool, progress: &dyn Fn(u8)) -> Result<()> {
+    if Fomod::find(source).is_none() && find_parts(source).is_empty() {
+        return Err(Error::new("Không thấy phần nào của game trong thư mục này, nên có thể đây không phải mod Anomaly."));
+    }
+    let mut files = Vec::new();
+    let mut total = 0u64;
+    for entry in walkdir::WalkDir::new(source) {
+        check_stop(stop)?;
+        let entry = entry.explain("Không đọc được thư mục này.")?;
+        if entry.path_is_symlink() && entry.depth() > 0 {
+            return Err(Error::with("Trong thư mục này có lối tắt trỏ ra nơi khác nên app không cài.", entry.path().display()));
+        }
+        if entry.file_type().is_file() {
+            total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+            files.push(entry.into_path());
+        }
+    }
+    check_room(work, total)?;
+    let mut copied = 0u64;
+    for file in files {
+        check_stop(stop)?;
+        let to = work.join(file.strip_prefix(source).expect("below the start"));
+        fs::create_dir_all(to.parent().expect("has a parent")).explain("Không tạo được thư mục tạm.")?;
+        copied += fs::copy(&file, to).explain("Không chép được mod. Ổ đĩa có thể đã đầy.")?;
+        progress((copied * 100 / total.max(1)).min(100) as u8);
+    }
+    Ok(())
+}
+
+/// Makes sure the files are on the disk itself before the journal says the mod is in.
+fn flush(dir: &Path) {
+    use rayon::prelude::*;
+    let files: Vec<PathBuf> = walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
+    files.par_iter().for_each(|path| {
+        // A file that cannot be flushed is still installed; Windows writes it out by itself soon after.
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
+            let _ = file.sync_all();
+        }
+    });
 }
 
 impl Package {
@@ -193,22 +256,12 @@ impl Package {
             if source.starts_with(&inst.root) || inst.root.starts_with(source) || inst.game_dir.starts_with(source) || source.starts_with(&inst.game_dir) {
                 return Err(Error::new("Thư mục này đang nằm trong game hoặc G.A.M.M.A., không phải mod mới."));
             }
-            for entry in walkdir::WalkDir::new(source) {
-                let entry = entry.explain("Không đọc được thư mục này.")?;
-                if entry.file_type().is_file() {
-                    let to = work.join(entry.path().strip_prefix(source).expect("below the start"));
-                    fs::create_dir_all(to.parent().expect("has a parent")).explain("Không tạo được thư mục tạm.")?;
-                    fs::copy(entry.path(), to).explain("Không chép được mod. Ổ đĩa có thể đã đầy.")?;
-                }
-            }
+            copy_folder(source, work, stop, progress)?;
         } else {
             let zip = SevenZip::find(inst)?;
             let items = zip.list(source)?;
             let size: u64 = items.iter().map(|i| i.size).sum();
-            // Leave some room: the game and Windows need it too.
-            if free_space(work).is_some_and(|free| free < size + 512 * 1024 * 1024) {
-                return Err(Error::new(format!("Ổ đĩa không đủ chỗ. Mod này cần {:.1} GB.", size as f64 / 1e9)));
-            }
+            check_room(work, size)?;
             zip.unpack(source, &items, work, stop, progress)?;
         }
         let mut notes = Vec::new();
@@ -240,17 +293,16 @@ impl Package {
                 Plan::Parts(parts)
             }
         };
+        check_stop(stop)?;
         Ok(Self { id, source: source.to_path_buf(), name: name_from(source), plan, work: work.to_path_buf(), base, notes })
     }
 
     /// Installed mods this looks like a newer copy of.
     pub fn older_copies(&self, store: &Store) -> Vec<String> {
         let me = bare(&self.name);
-        if me.len() < 4 {
-            return Vec::new();
-        }
+        let same = |other: &str| other.to_lowercase() == self.name.to_lowercase() || (me.len() >= 4 && bare(other) == me);
         store.lines().into_iter()
-            .filter(|l| l.kind == crate::store::Kind::Mod && !l.missing && (bare(&l.title) == me || bare(&l.name) == me))
+            .filter(|l| l.kind == crate::store::Kind::Mod && (same(&l.title) || same(&l.name)))
             .map(|l| l.name).collect()
     }
 
@@ -273,6 +325,7 @@ impl Package {
             folders: Vec::new(),
             answers: Vec::new(),
         };
+        let linked = &mut Linked::new();
         match &mut self.plan {
             Plan::Parts(parts) => {
                 for part in parts.iter().filter(|p| p.picked) {
@@ -281,20 +334,20 @@ impl Package {
                     if part.into.is_empty() {
                         for (name, dir) in subfolders(&from) {
                             if is_game_dir(&name) {
-                                place_folder(&dir, &ready.join(name.to_lowercase()))?;
+                                place_folder(&dir, &ready.join(name.to_lowercase()), linked)?;
                             }
                         }
                         for entry in fs::read_dir(&from).explain("Không đọc được file của mod.")?.flatten() {
                             if entry.path().is_file() {
-                                place_file(&entry.path(), &ready.join(entry.file_name()))?;
+                                place_file(&entry.path(), &ready.join(entry.file_name()), linked)?;
                             }
                         }
                     } else if part.into == "gamedata" {
-                        place_folder(&from, &ready.join("gamedata"))?;
+                        place_folder(&from, &ready.join("gamedata"), linked)?;
                     } else {
                         for entry in fs::read_dir(&from).explain("Không đọc được file của mod.")?.flatten() {
                             if entry.path().is_file() && is_db(&entry.file_name().to_string_lossy()) {
-                                place_file(&entry.path(), &ready.join("db/mods").join(entry.file_name()))?;
+                                place_file(&entry.path(), &ready.join("db/mods").join(entry.file_name()), linked)?;
                             }
                         }
                     }
@@ -306,8 +359,8 @@ impl Package {
                 for step in fomod.placements(files)? {
                     let (from, to) = (self.base.join(&step.source), ready.join(&step.target));
                     match (step.folder, from.is_dir(), from.is_file()) {
-                        (true, true, _) => place_folder(&from, &to)?,
-                        (false, _, true) => place_file(&from, &to)?,
+                        (true, true, _) => place_folder(&from, &to, linked)?,
+                        (false, _, true) => place_file(&from, &to, linked)?,
                         _ => absent.push(step.source.to_string_lossy().into_owned()),
                     }
                 }
@@ -326,7 +379,9 @@ impl Package {
         }
         fs::write(ready.join("meta.ini"), ini::new_meta(&self.source.to_string_lossy(), None)).explain("Không ghi được thông tin mod.")?;
         let record = serde_json::to_vec_pretty(&record).explain("Không ghi được thông tin mod.")?;
-        fs::write(ready.join(RECORD), record).explain("Không ghi được thông tin mod.")
+        fs::write(ready.join(RECORD), record).explain("Không ghi được thông tin mod.")?;
+        flush(ready);
+        Ok(())
     }
 
     /// Removes the unpacked copy.
@@ -364,6 +419,9 @@ mod tests {
             ("Better Guns-123-1-2-1700000000.zip", "Better Guns"),
             ("mod (2).rar", "mod"),
             ("Half-Life HUD.zip", "Half-Life HUD"),
+            ("+Guns.zip", "Guns"),
+            ("#1 mod..zip", "1 mod"),
+            ("---.zip", "Mod mới"),
         ] {
             assert_eq!(name_from(Path::new(file)), name, "{file}");
         }

@@ -123,7 +123,8 @@ impl Store {
         let mut names: Vec<String> = fs::read_dir(self.inst.mods_dir())
             .explain("Không mở được thư mục mods.")?
             .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            // A mod folder may be a link to another drive.
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir())))
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         names.sort_by_key(|n| key(n));
@@ -176,8 +177,38 @@ impl Store {
         self.journal.redo_label()
     }
 
-    fn change(&mut self, id: u64, label: String, moves: Vec<Move>, edit: impl FnOnce(&mut ModList) -> Result<()>) -> Result<()> {
+    /// Whether opening found a journal it could not read.
+    pub fn history_lost(&self) -> bool {
+        self.journal.history_lost
+    }
+
+    /// Puts back a change that was cut off, if nothing is in the way now. Opening the installation
+    /// skips that while the game or Mod Organizer runs.
+    pub fn settle(&mut self) -> Result<Option<String>> {
+        if self.inst.busy().is_some() {
+            return Ok(None);
+        }
+        let label = self.journal.recover()?;
+        if label.is_some() {
+            self.reload()?;
+        }
+        Ok(label)
+    }
+
+    /// Everything that changes or uses the mod folders starts here: whatever is worked out from
+    /// them must not come from a half-done state.
+    pub fn prepare(&mut self) -> Result<()> {
         self.inst.check_can_change()?;
+        match self.settle()? {
+            Some(label) => Err(Error::new(format!(
+                "Lần trước app bị tắt giữa chừng khi \"{label}\". Mọi thứ vừa được trả về như cũ, hãy làm lại thao tác."
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    fn change(&mut self, id: u64, label: String, moves: Vec<Move>, edit: impl FnOnce(&mut ModList) -> Result<()>) -> Result<()> {
+        self.prepare()?;
         if self.reload()? {
             return Err(Error::new("Danh sách mod vừa được đổi ở ngoài app. Danh sách đã được đọc lại, hãy làm lại thao tác."));
         }
@@ -222,6 +253,7 @@ impl Store {
     }
 
     pub fn add_group(&mut self, title: &str, before: Option<&str>) -> Result<()> {
+        self.prepare()?;
         let name = check_name(title)? + SEPARATOR;
         if self.full_list().get(&name).is_some() {
             return Err(Error::new("Đã có nhóm tên này."));
@@ -241,6 +273,7 @@ impl Store {
     }
 
     pub fn rename(&mut self, name: &str, title: &str) -> Result<()> {
+        self.prepare()?;
         let group = name.ends_with(SEPARATOR);
         let new = check_name(title)? + if group { SEPARATOR } else { "" };
         if new == name {
@@ -262,6 +295,7 @@ impl Store {
 
     /// Takes mods or groups out. Mod folders go to `.aez/trash`, from where undo brings them back.
     pub fn remove(&mut self, names: &[String]) -> Result<()> {
+        self.prepare()?;
         let label = self.label("Gỡ", names);
         let id = self.journal.next_id();
         let moves = names
@@ -291,6 +325,7 @@ impl Store {
     /// Puts a finished mod folder in. An existing mod of that name keeps its place and its switch;
     /// a new one goes last, where it wins, and is switched on.
     pub fn put_in(&mut self, id: u64, name: &str) -> Result<()> {
+        self.prepare()?;
         let ready = self.ready_dir(id);
         if !files::has_content(&ready) {
             return Err(Error::new("Mod này không có file nào cho game nên chưa được cài."));
@@ -314,13 +349,13 @@ impl Store {
     }
 
     pub fn undo(&mut self) -> Result<Option<String>> {
-        self.inst.check_can_change()?;
+        self.prepare()?;
         let label = self.journal.undo();
         self.reload()?;
         label
     }
     pub fn redo(&mut self) -> Result<Option<String>> {
-        self.inst.check_can_change()?;
+        self.prepare()?;
         let label = self.journal.redo();
         self.reload()?;
         label
@@ -348,6 +383,13 @@ impl Store {
             .collect()
     }
 
+    /// Mods without files that installing the right archive would mend, switched off ones without a
+    /// folder included.
+    pub fn broken(&self) -> Vec<String> {
+        let found: HashSet<String> = self.check().into_iter().filter(|f| f.expected.is_none()).map(|f| f.name).collect();
+        self.lines().into_iter().filter(|l| l.missing || found.contains(&l.name)).map(|l| l.name).collect()
+    }
+
     pub fn conflicts(&self) -> Conflicts {
         Conflicts::scan(&self.inst.mods_dir(), self.active())
     }
@@ -363,6 +405,7 @@ impl Store {
 
     /// Deletes the old copies for good. Undo has nothing left afterwards.
     pub fn delete_old_copies(&mut self) -> Result<()> {
+        self.prepare()?;
         self.journal.forget()?;
         for dir in ["trash", "ready"] {
             let dir = self.inst.own_dir().join(dir);

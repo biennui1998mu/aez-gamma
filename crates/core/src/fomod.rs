@@ -143,6 +143,29 @@ fn decode(bytes: &[u8]) -> String {
     }
 }
 
+/// Reading XML goes one call deeper per level, so a file made to nest without end would run out of
+/// stack. Real scripts stay around ten levels.
+fn nests_too_deep(text: &str) -> bool {
+    const DEEPEST: i32 = 100;
+    let (mut rest, mut depth) = (text, 0);
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at..];
+        let end = if rest.starts_with("<!--") { "-->" } else if rest.starts_with("<![CDATA[") { "]]>" } else { ">" };
+        let Some(close) = rest.find(end) else { return false };
+        let tag = &rest[..close];
+        if tag.starts_with("</") {
+            depth -= 1;
+        } else if !tag.starts_with("<!") && !tag.starts_with("<?") && !tag.ends_with('/') {
+            depth += 1;
+            if depth > DEEPEST {
+                return true;
+            }
+        }
+        rest = &rest[close + end.len()..];
+    }
+    false
+}
+
 fn children<'a, 'i>(node: Node<'a, 'i>, name: &'static str) -> impl Iterator<Item = Node<'a, 'i>> {
     node.children().filter(move |n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case(name))
 }
@@ -267,6 +290,9 @@ impl Fomod {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let text = decode(bytes);
         let text = text.trim_start_matches('\u{feff}').trim();
+        if nests_too_deep(text) {
+            return Err(Error::new("Bảng lựa chọn cài đặt của mod này bị lỗi."));
+        }
         let doc = Document::parse(text).explain("Bảng lựa chọn cài đặt của mod này bị lỗi.")?;
         let root = doc.root_element();
         if !root.tag_name().name().eq_ignore_ascii_case("config") {

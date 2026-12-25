@@ -279,3 +279,178 @@ fn asks_the_questions_an_author_put_in() {
     let record = fs::read_to_string(w.root().join("mods/ask").join(RECORD)).unwrap();
     assert!(record.contains("Blue") && !record.contains("Red") && record.contains("md5"), "{record}");
 }
+
+// ------------------------------------------------------------------ when things go wrong
+
+/// Turns the last change into one that was cut off after everything had moved.
+fn cut_off(root: &Path) {
+    let path = root.join(".aez/journal.json");
+    let mut saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let change = saved["done"].as_array_mut().unwrap().pop().unwrap();
+    saved["pending"] = serde_json::json!({ "change": change, "back": false });
+    fs::write(path, saved.to_string()).unwrap();
+}
+
+/// Something that runs as Mod Organizer until it is stopped.
+struct Other(std::process::Child);
+impl Other {
+    fn start(root: &Path) -> Self {
+        let exe = root.join("ModOrganizer.exe");
+        fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        let child = Command::new(exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Self(child)
+    }
+}
+impl Drop for Other {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn hold(path: &Path, share: u32) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::OpenOptions::new().read(true).share_mode(share).open(path).unwrap()
+}
+
+#[test]
+fn a_cut_off_change_is_settled_before_the_next_one() {
+    for renamed in [false, true] {
+        let mut w = World::new();
+        let root = w.root();
+        if renamed {
+            w.store.rename("Extra", "Better").unwrap();
+        } else {
+            let archive = w.pack("New.zip", &[("gamedata/configs/n.ltx", "n")]);
+            w.install(&archive, None).unwrap();
+        }
+        cut_off(&root);
+        let other = Other::start(&root);
+        let (mut store, recovered) = Store::open(Instance::open(&root).unwrap()).unwrap();
+        assert!(store.inst.busy().is_some() && recovered.is_none(), "the other program keeps it from being put back");
+        drop(other);
+        let names = ["Extra".to_string()];
+        assert!(store.set_on(&names, false).unwrap_err().message.contains("tắt giữa chừng"));
+        assert_eq!(fs::read_to_string(store.inst.modlist_path()).unwrap(), LIST);
+        assert!(root.join("mods/Extra").exists() && !root.join("mods/New").exists() && !root.join("mods/Better").exists());
+        store.set_on(&names, false).unwrap();
+        assert_eq!(fs::read_to_string(store.inst.modlist_path()).unwrap(), LIST.replace("+Extra", "-Extra"));
+    }
+}
+
+#[test]
+fn a_locked_journal_is_not_an_empty_one() {
+    let mut w = World::new();
+    let root = w.root();
+    w.store.remove(&["Extra".into()]).unwrap();
+    cut_off(&root);
+    let held = hold(&root.join(".aez/journal.json"), 0);
+    assert!(Store::open(Instance::open(&root).unwrap()).is_err());
+    drop(held);
+    let (_, recovered) = Store::open(Instance::open(&root).unwrap()).unwrap();
+    assert_eq!(recovered.as_deref(), Some("Gỡ Extra"));
+    assert!(root.join("mods/Extra").exists());
+}
+
+#[test]
+fn a_change_that_cannot_be_noted_down_does_not_happen() {
+    let mut w = World::new();
+    let root = w.root();
+    w.store.set_on(&["Extra".into()], false).unwrap();
+    let before = w.list();
+    let (journal, extra) = (root.join(".aez/journal.json"), root.join("mods/Extra"));
+    let gone = extra.clone();
+    // Held from the moment the folder has moved until well after the app gives up.
+    let holder = std::thread::spawn(move || {
+        while gone.exists() {
+            std::hint::spin_loop();
+        }
+        let held = hold(&journal, 1);
+        std::thread::sleep(std::time::Duration::from_secs(7));
+        drop(held);
+    });
+    assert!(w.store.remove(&["Extra".into()]).is_err());
+    assert_eq!(w.list(), before);
+    assert!(extra.exists());
+    holder.join().unwrap();
+    // The next action finishes putting back, and the one after works as usual.
+    let _ = w.store.remove(&["Extra".into()]);
+    w.store.reload().unwrap();
+    if extra.exists() {
+        w.store.remove(&["Extra".into()]).unwrap();
+    }
+    assert!(!extra.exists());
+    w.store.undo().unwrap();
+    assert_eq!((w.list(), extra.exists()), (before, true));
+}
+
+#[test]
+fn stopping_and_strange_folders() {
+    let w = World::new();
+    let drop_dir = w.tmp.path().join("Drop");
+    put(drop_dir.join("gamedata/configs/a.ltx"), "a");
+    let open = |source: &Path, stop: bool| Package::open(&w.store.inst, 90, source, &AtomicBool::new(stop), &|_| {}).map(|p| p.name).map_err(|e| e.message);
+    assert_eq!(open(&drop_dir, true).unwrap_err(), "Đã dừng.");
+    assert_eq!(open(&drop_dir, false).unwrap(), "Drop");
+    let holiday = w.tmp.path().join("Holiday");
+    put(holiday.join("beach.jpg"), "x");
+    assert!(open(&holiday, false).unwrap_err().contains("không phải mod"));
+    let elsewhere = w.tmp.path().join("elsewhere");
+    put(elsewhere.join("t.dds"), "t");
+    junction(&drop_dir.join("gamedata/textures"), &elsewhere);
+    assert!(open(&drop_dir, false).unwrap_err().contains("lối tắt"));
+}
+
+fn junction(at: &Path, to: &Path) {
+    let text = |p: &Path| p.to_string_lossy().replace('/', "\\");
+    let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(text(at)).arg(text(to)).stdout(std::process::Stdio::null()).status().unwrap();
+    assert!(made.success());
+}
+
+#[test]
+fn a_mod_kept_on_another_drive_is_not_missing() {
+    let mut w = World::new();
+    let far = w.tmp.path().join("far");
+    put(far.join("gamedata/configs/j.ltx"), "j");
+    junction(&w.root().join("mods/Far"), &far);
+    w.store.reload().unwrap();
+    assert!(w.store.lines().iter().any(|l| l.name == "Far" && !l.missing));
+    w.store.remove(&["Far".into()]).unwrap();
+    w.store.delete_old_copies().unwrap();
+    assert!(far.join("gamedata/configs/j.ltx").exists());
+}
+
+#[test]
+fn a_mod_without_files_can_be_mended() {
+    let mut w = World::new();
+    fs::remove_dir_all(w.root().join("mods/Extra")).unwrap();
+    fs::remove_dir_all(w.root().join("mods/1- Guns - A/gamedata")).unwrap();
+    w.store.reload().unwrap();
+    assert_eq!(w.store.broken(), ["1- Guns - A", "Extra"]);
+    let archive = w.pack("Extra.zip", &[("gamedata/configs/a.ltx", "new")]);
+    let package = w.open(&archive).unwrap();
+    assert_eq!(package.older_copies(&w.store), ["Extra"]);
+    w.install(&archive, Some("1- Guns - A")).unwrap();
+    w.install(&archive, Some("Extra")).unwrap();
+    assert_eq!((w.list(), w.store.broken().len()), (LIST.to_string(), 0));
+}
+
+#[test]
+fn a_file_used_twice_becomes_two_files() {
+    let mut w = World::new();
+    let script = r#"<config><requiredInstallFiles><file source="a.ltx" destination="gamedata\configs\a.ltx"/><file source="a.ltx" destination="gamedata\configs\b.ltx"/></requiredInstallFiles></config>"#;
+    let archive = w.pack("Twice.zip", &[("fomod/ModuleConfig.xml", script), ("a.ltx", "one")]);
+    w.install(&archive, None).unwrap();
+    let dir = w.root().join("mods/Twice/gamedata/configs");
+    use std::io::Write;
+    fs::OpenOptions::new().write(true).open(dir.join("a.ltx")).unwrap().write_all(b"TWO").unwrap();
+    assert_eq!(fs::read_to_string(dir.join("b.ltx")).unwrap(), "one");
+}
+
+#[test]
+fn a_script_nested_without_end_is_refused() {
+    let deep = |n: usize| format!("<config><installSteps><installStep name='a'><visible>{}{}</visible></installStep></installSteps></config>", "<dependencies>".repeat(n), "</dependencies>".repeat(n));
+    assert!(aez_core::fomod::Fomod::parse(deep(20).as_bytes()).is_ok());
+    assert!(aez_core::fomod::Fomod::parse(deep(900).as_bytes()).is_err());
+}

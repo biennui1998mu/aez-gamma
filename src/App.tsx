@@ -15,7 +15,7 @@ type Ask =
   | { kind: "settings" }
   | { kind: "trouble"; list: Finding[] }
   | { kind: "name"; line: Line | null; before: string | null }
-  | { kind: "install"; view: PackageView }
+  | { kind: "install"; view: PackageView; problem?: Problem }
   | { kind: "unpack"; file: string };
 
 const NOTE_TIME = 6000;
@@ -28,7 +28,7 @@ const onTop = (element: HTMLDivElement | null) => element?.showPopover();
 
 /** Whether the archive leaves nothing to ask, so dropping it is all it takes. */
 export function isPlain(view: PackageView): boolean {
-  return !view.questions && !view.older.length && view.parts?.length === 1 && view.parts[0]!.picked;
+  return !view.questions && !view.older.length && !view.broken.length && !view.notes.length && view.parts?.length === 1 && view.parts[0]!.picked;
 }
 
 function readClosed(): Set<string> {
@@ -83,6 +83,11 @@ export function App({ api }: { api: Api }) {
     }, fail);
   }, [api, fail, tell]);
 
+  const recovered = snap?.recovered;
+  useEffect(() => {
+    if (recovered) tell({ text: `Lần trước app bị tắt giữa chừng khi "${recovered}". Mọi thứ đã được trả về như cũ.` });
+  }, [recovered, tell]);
+
   const lines = useMemo(() => snap?.lines ?? [], [snap]);
   const installed = !!snap?.install;
   // The check reads the mod folders, so it runs again whenever the list may have changed.
@@ -126,7 +131,9 @@ export function App({ api }: { api: Api }) {
       const next = await job;
       setSnap(next);
       if (touched) mark(touched);
+      // An older message goes: its Hoàn tác would now take back this change instead of that one.
       if (done) tell({ text: done, undo: true });
+      else setNote(null);
       return true;
     } catch (error) {
       fail(error);
@@ -144,11 +151,11 @@ export function App({ api }: { api: Api }) {
     if (await apply(api.remove(names), text)) setSelected(EMPTY);
   };
   const undo = useCallback(() => {
-    if (snap?.undo) void apply(api.undo()).then((ok) => ok && tell({ text: `Đã hoàn tác: ${snap.undo}.` }));
-  }, [api, apply, snap, tell]);
+    if (snap?.undo && !waiting) void apply(api.undo()).then((ok) => ok && tell({ text: `Đã hoàn tác: ${snap.undo}.` }));
+  }, [api, apply, snap, tell, waiting]);
   const redo = useCallback(() => {
-    if (snap?.redo) void apply(api.redo()).then((ok) => ok && tell({ text: `Đã làm lại: ${snap.redo}.` }));
-  }, [api, apply, snap, tell]);
+    if (snap?.redo && !waiting) void apply(api.redo()).then((ok) => ok && tell({ text: `Đã làm lại: ${snap.redo}.` }));
+  }, [api, apply, snap, tell, waiting]);
 
   const goTo = useCallback((name: string) => {
     setTab("mods");
@@ -184,12 +191,18 @@ export function App({ api }: { api: Api }) {
     setAsk({ kind: "unpack", file: fileName(path) });
     try {
       const view = await api.openPackage(path);
+      if (stopped.current) {
+        await api.closePackage();
+        return void next();
+      }
       if (!isPlain(view)) return setAsk({ kind: "install", view });
-      const done = await api.install(view.name, null);
+      const done = await api.install(view.name, null).catch((error: unknown) => asProblem(error));
+      // For instance a name Windows refuses: the dialog has room to choose another.
+      if ("message" in done) return setAsk({ kind: "install", view, problem: done });
       setSnap(done.snapshot);
       mark([done.name]);
       goTo(done.name);
-      tell({ text: `Đã cài ${done.name}. Mod nằm cuối danh sách nên thắng các mod khác.`, undo: true });
+      tell({ text: [`Đã cài ${done.name}. Mod nằm cuối danh sách nên thắng các mod khác.`, ...done.notes].join(" "), undo: true });
     } catch (error) {
       void api.closePackage();
       if (!stopped.current) fail(error);
@@ -228,8 +241,9 @@ export function App({ api }: { api: Api }) {
     else setDropping(false);
     if (event.kind !== "drop") return;
     if (!installed) tell({ text: "Hãy chọn thư mục GAMMA trước, rồi kéo mod vào.", bad: true });
+    else if (waiting) tell({ text: "Chưa cài được mod khi game hoặc Mod Organizer đang mở.", bad: true });
     else add(event.paths);
-  }), [api, add, installed, tell]);
+  }), [api, add, installed, tell, waiting]);
 
   // ---------------------------------------------------------------- playing
 
@@ -420,7 +434,7 @@ export function App({ api }: { api: Api }) {
           <p className="quiet">{percent === null ? "Đang đọc file" : `Đã giải nén ${percent}%`}</p>
         </Dialog>
       )}
-      {ask?.kind === "install" && <Install key={ask.view.id} api={api} start={ask.view} onDone={finish} onCancel={cancelInstall} />}
+      {ask?.kind === "install" && <Install key={ask.view.id} api={api} start={ask.view} problem={ask.problem} onDone={finish} onCancel={cancelInstall} />}
       {ask?.kind === "settings" && (
         <Settings api={api} snapshot={snap} onClose={() => setAsk(null)} onFolder={() => void choose()}
           onOptions={(exe, spacewar) => void apply(api.setPlayOptions(exe, spacewar))} onGameSettings={() => launch(true)}

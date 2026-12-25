@@ -19,6 +19,8 @@ export interface Snapshot {
   exe: string | null;
   exes: string[];
   spacewar: boolean;
+  /** A change that was cut off and has just been put back. */
+  recovered: string | null;
 }
 
 export interface Problem {
@@ -76,6 +78,8 @@ export interface PackageView {
   parts: Part[] | null;
   questions: { name: string; image: string | null; steps: Step[] } | null;
   older: string[];
+  /** Installed mods without files, which this may be meant to mend. */
+  broken: string[];
   notes: string[];
 }
 

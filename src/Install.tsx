@@ -29,6 +29,7 @@ function Picture(props: { api: Api; path: string | null }) {
 export function Install(props: {
   api: Api;
   start: PackageView;
+  problem?: Problem;
   onDone: (name: string, over: string | null) => Promise<Problem | null>;
   onCancel: () => void;
 }) {
@@ -38,12 +39,13 @@ export function Install(props: {
   const [name, setName] = useState(view.name);
   const [over, setOver] = useState<string | null>(view.older[0] ?? null);
   const [looked, setLooked] = useState<Choice | null>(null);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(props.problem ?? null);
   const [working, setWorking] = useState(false);
 
   const steps = view.questions?.steps ?? [];
   const step = steps[page];
   const picking = !!view.parts && (view.parts.length > 1 || !view.parts[0]?.picked);
+  const mending = over !== null && view.broken.includes(over);
   const nothing = !!view.parts && !view.parts.some((p) => p.picked);
 
   const pick = async (job: Promise<PackageView>) => {
@@ -99,12 +101,12 @@ export function Install(props: {
   }
 
   return (
-    <Dialog title={over ? "Thay bản cũ" : "Cài mod"} onClose={working ? undefined : props.onCancel}
+    <Dialog title={mending ? "Lấp mod trống" : over ? "Thay bản cũ" : "Cài mod"} onClose={working ? undefined : props.onCancel}
       actions={<>
         {steps.length > 0 && <button disabled={working} onClick={() => setPage(steps.length - 1)}>Quay lại</button>}
         <button disabled={working} onClick={props.onCancel}>Thôi</button>
         <button className="main" disabled={working || nothing || (!over && !name.trim())} onClick={() => void finish()}>
-          {working ? "Đang cài" : over ? "Thay" : "Cài"}
+          {working ? "Đang cài" : over && !mending ? "Thay" : "Cài"}
         </button>
       </>}>
       {picking && (
@@ -119,9 +121,9 @@ export function Install(props: {
           ))}
         </fieldset>
       )}
-      {view.older.length > 0 && (
+      {view.older.length + view.broken.length > 0 && (
         <fieldset>
-          <legend>Máy đang có mod này rồi</legend>
+          <legend>{view.older.length ? "Máy đang có mod này rồi" : "Có mod đang trống. File này là của mod nào?"}</legend>
           {view.older.map((old) => (
             <button key={old} className="choice" role="radio" aria-checked={over === old} onClick={() => setOver(old)}>
               <span className="mark round">{over === old && <i />}</span><span>Thay "{old}"</span>
@@ -130,9 +132,14 @@ export function Install(props: {
           <button className="choice" role="radio" aria-checked={!over} onClick={() => setOver(null)}>
             <span className="mark round">{!over && <i />}</span><span>Cài thành mod riêng</span>
           </button>
+          {view.broken.filter((name) => !view.older.includes(name)).map((name) => (
+            <button key={name} className="choice" role="radio" aria-checked={over === name} onClick={() => setOver(name)}>
+              <span className="mark round">{over === name && <i />}</span><span>Lấp vào "{name}" đang trống</span>
+            </button>
+          ))}
         </fieldset>
       )}
-      {over ? <p className="quiet">Mod giữ nguyên vị trí. Bản cũ được cất lại để hoàn tác.</p> : (
+      {over ? <p className="quiet">{mending ? "Mod giữ nguyên vị trí trong danh sách." : "Mod giữ nguyên vị trí. Bản cũ được cất lại để hoàn tác."}</p> : (
         <label className="field">Tên mod<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
       )}
       {view.notes.map((note) => <p key={note} className="notice">{note}</p>)}

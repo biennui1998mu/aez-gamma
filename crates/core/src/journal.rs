@@ -31,7 +31,7 @@ struct Pending {
     back: bool,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Saved {
     next_id: u64,
     done: Vec<Change>,
@@ -45,6 +45,29 @@ pub struct Journal {
     root: PathBuf,
     modlist: PathBuf,
     saved: Saved,
+    /// The journal could not be understood, so earlier changes cannot be taken back.
+    pub history_lost: bool,
+}
+
+/// Reads a file another program may be holding for a moment. `None` when there is no such file.
+fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut wait = 20;
+    loop {
+        match fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) if wait < 1500 => {
+                std::thread::sleep(Duration::from_millis(wait));
+                wait *= 2;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Paths as Windows compares them.
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 /// Virus scanners hold new files for a moment, so a refused rename is worth another try.
@@ -82,18 +105,23 @@ fn fingerprint(text: &str) -> String {
 impl Journal {
     pub fn open(root: &Path, modlist: &Path) -> Result<Self> {
         let path = root.join(".aez/journal.json");
-        let saved = match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(saved) => saved,
-                Err(_) => {
-                    // Keep the unreadable file for a look later; undo starts afresh.
-                    let _ = fs::rename(&path, path.with_extension("broken.json"));
-                    Saved::default()
-                }
-            },
-            Err(_) => Saved::default(),
-        };
-        Ok(Self { root: root.to_path_buf(), modlist: modlist.to_path_buf(), saved })
+        // Going on without a journal that is merely locked would forget a change that was cut off.
+        let bytes = read_patiently(&path)
+            .explain("Không đọc được nhật ký hoàn tác vì chương trình khác đang giữ nó. Chờ một chút rồi mở lại app.")?;
+        let read = bytes.as_ref().map(|b| serde_json::from_slice::<Saved>(b));
+        let history_lost = matches!(read, Some(Err(_)));
+        if history_lost {
+            // Keep the unreadable file for a look later; undo starts afresh.
+            fs::rename(&path, path.with_extension("broken.json")).explain("Nhật ký hoàn tác bị hỏng và không cất đi được.")?;
+        }
+        let mut saved = read.and_then(std::result::Result::ok).unwrap_or_default();
+        // Numbers name folders, so one that is still in use must not come round again.
+        for dir in ["trash", "ready"] {
+            let taken = fs::read_dir(root.join(".aez").join(dir)).into_iter().flatten().flatten();
+            let highest = taken.filter_map(|e| e.file_name().to_string_lossy().parse().ok()).max();
+            saved.next_id = saved.next_id.max(highest.unwrap_or(0));
+        }
+        Ok(Self { root: root.to_path_buf(), modlist: modlist.to_path_buf(), saved, history_lost })
     }
 
     fn own(&self) -> PathBuf {
@@ -143,7 +171,11 @@ impl Journal {
             write_whole(&self.modlist, start.as_bytes()).explain("Không khôi phục được danh sách mod.")?;
         }
         self.saved.pending = None;
-        self.save()?;
+        if let Err(e) = self.save() {
+            // On disk the change is still open, so it has to stay open here too.
+            self.saved.pending = Some(pending);
+            return Err(e);
+        }
         Ok(Some(pending.change.label))
     }
 
@@ -157,8 +189,14 @@ impl Journal {
     }
 
     fn put_back(&self, moves: &[Move]) -> Result<()> {
-        for step in moves.iter().rev() {
+        for (i, step) in moves.iter().enumerate().rev() {
             let (from, to) = (self.root.join(&step.from), self.root.join(&step.to));
+            // A step that needed an earlier one to make room cannot have run unless that one did.
+            // Without this look, what stands at `to` could be the folder that was there all along.
+            let made_room = moves[..i].iter().find(|m| same(&m.from, &step.to) && !same(&m.to, &step.from));
+            if made_room.is_some_and(|m| !self.root.join(&m.to).exists()) {
+                continue;
+            }
             if to.exists() && !from.exists() {
                 rename_patiently(&to, &from)
                     .explain(format!("Không đưa lại được thư mục {}. Đóng cửa sổ đang mở nó rồi mở lại app.", step.from))?;
@@ -167,7 +205,8 @@ impl Journal {
         Ok(())
     }
 
-    fn carry_out(&mut self, change: &Change, back: bool) -> Result<()> {
+    /// Carries out a change and notes it down with `record`. After an error everything is as before.
+    fn carry_out(&mut self, change: &Change, back: bool, record: impl FnOnce(&mut Saved)) -> Result<()> {
         let (moves, _, goal) = self.steps(change, back);
         let goal = self.kept_list(&goal)?;
         for (i, step) in moves.iter().enumerate() {
@@ -176,9 +215,17 @@ impl Journal {
             if !on_the_way && !self.root.join(&step.from).exists() {
                 return Err(Error::new(format!("Không còn thấy thư mục {}, nên chưa đổi gì.", step.from)));
             }
+            let makes_room = moves[..i].iter().any(|m| same(&m.from, &step.to));
+            if !makes_room && self.root.join(&step.to).exists() {
+                return Err(Error::new(format!("Đã có sẵn thư mục {}, nên chưa đổi gì.", step.to)));
+            }
         }
         self.saved.pending = Some(Pending { change: change.clone(), back });
-        self.save()?;
+        if let Err(e) = self.save() {
+            self.saved.pending = None;
+            return Err(e);
+        }
+        let open = self.saved.clone();
         let result = (|| {
             for step in &moves {
                 let (from, to) = (self.root.join(&step.from), self.root.join(&step.to));
@@ -193,14 +240,17 @@ impl Journal {
                     step.from
                 ))?;
             }
-            write_whole(&self.modlist, goal.as_bytes()).explain("Không ghi được danh sách mod.")
+            write_whole(&self.modlist, goal.as_bytes()).explain("Không ghi được danh sách mod.")?;
+            self.saved.pending = None;
+            record(&mut self.saved);
+            self.save()
         })();
         if let Err(e) = result {
-            // Leave `pending` in place if putting back fails too: the next start tries again.
+            // Leave `pending` in place if putting back fails too: the next change tries again.
+            self.saved = open;
             self.recover()?;
             return Err(e);
         }
-        self.saved.pending = None;
         Ok(())
     }
 
@@ -208,13 +258,13 @@ impl Journal {
     pub fn commit(&mut self, id: u64, label: String, now: &str, after: &str, moves: Vec<Move>) -> Result<()> {
         self.recover()?;
         let change = Change { id, label, before: self.keep_list(now)?, after: self.keep_list(after)?, moves };
-        self.carry_out(&change, false)?;
-        self.saved.done.push(change);
-        self.saved.undone.clear();
-        if self.saved.done.len() > KEPT_CHANGES {
-            self.saved.done.remove(0);
-        }
-        self.save()?;
+        self.carry_out(&change.clone(), false, |saved| {
+            saved.done.push(change);
+            saved.undone.clear();
+            if saved.done.len() > KEPT_CHANGES {
+                saved.done.remove(0);
+            }
+        })?;
         self.drop_old_lists();
         Ok(())
     }
@@ -230,16 +280,16 @@ impl Journal {
                 "Danh sách mod đã được đổi ở ngoài app (ví dụ trong Mod Organizer), nên không hoàn tác bước này được nữa.",
             ));
         }
-        self.carry_out(&change, back)?;
         let label = change.label.clone();
-        if back {
-            self.saved.done.pop();
-            self.saved.undone.push(change);
-        } else {
-            self.saved.undone.pop();
-            self.saved.done.push(change);
-        }
-        self.save()?;
+        self.carry_out(&change.clone(), back, |saved| {
+            if back {
+                saved.done.pop();
+                saved.undone.push(change);
+            } else {
+                saved.undone.pop();
+                saved.done.push(change);
+            }
+        })?;
         Ok(Some(label))
     }
 
@@ -275,6 +325,28 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn putting_back_twice_does_not_take_the_original() {
+        let (tmp, mut journal) = setup();
+        let mut moves = replace_a();
+        moves.push(Move { from: "mods/none".into(), to: "mods/b".into() });
+        assert!(journal.commit(1, "x".into(), "+a\r\n", "-a\r\n", moves).is_err());
+        // The place where the new copy was put together is cleared after a failure.
+        fs::remove_dir_all(tmp.path().join(".aez/ready/1")).unwrap();
+        journal.put_back(&replace_a()).unwrap();
+        assert_eq!(read(&tmp, "mods/a/f"), "mods/a");
+    }
+
+    #[test]
+    fn a_damaged_journal_is_told_and_numbers_do_not_come_round_again() {
+        let (tmp, mut journal) = setup();
+        assert_eq!(journal.next_id(), 2);
+        journal.commit(2, "x".into(), "+a\r\n", "-a\r\n", vec![Move { from: "mods/a".into(), to: ".aez/trash/2/a".into() }]).unwrap();
+        fs::write(tmp.path().join(".aez/journal.json"), "{half").unwrap();
+        let mut journal = Journal::open(tmp.path(), &tmp.path().join("modlist.txt")).unwrap();
+        assert!(journal.history_lost && journal.next_id() == 3);
+    }
 
     fn setup() -> (tempfile::TempDir, Journal) {
         let tmp = tempfile::tempdir().unwrap();

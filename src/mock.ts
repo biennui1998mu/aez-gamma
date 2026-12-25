@@ -37,7 +37,7 @@ export function mock(): Api {
   const snap = (): Snapshot => ({
     install: query.has("none") ? null : { root: "G:\\GAMMA", gameDir: "G:\\Anomaly", version: "920" },
     lines, undo: past.at(-1)?.label ?? null, redo: future.at(-1)?.label ?? null,
-    busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true,
+    busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null,
   });
   const change = (label: string, edit: (l: Line[]) => Line[]) => {
     past.push({ lines, label });
@@ -50,10 +50,10 @@ export function mock(): Api {
     : [];
   let pack: PackageView | null = null;
   const packs: Record<string, () => PackageView> = {
-    simple: () => ({ id: 1, name: "Súng mới", file: "Súng mới.zip", parts: [{ path: "", files: 12, picked: true }], questions: null, older: [], notes: [] }),
-    parts: () => ({ id: 2, name: "HD Textures", file: "HD.7z", parts: [{ path: "", files: 1200, picked: true }, { path: "Optional/4K cho máy mạnh", files: 300, picked: false }], questions: null, older: [lines.at(-1)!.name], notes: [] }),
+    simple: () => ({ id: 1, name: "Súng mới", file: "Súng mới.zip", parts: [{ path: "", files: 12, picked: true }], questions: null, older: [], broken: [], notes: [] }),
+    parts: () => ({ id: 2, name: "HD Textures", file: "HD.7z", parts: [{ path: "", files: 1200, picked: true }, { path: "Optional/4K cho máy mạnh", files: 300, picked: false }], questions: null, older: [lines.at(-1)!.name], broken: [], notes: [] }),
     ask: () => ({
-      id: 3, name: "SoulCrystal", file: "SoulCrystal.7z", parts: null, older: [], notes: [],
+      id: 3, name: "SoulCrystal", file: "SoulCrystal.7z", parts: null, older: [], broken: troubles().map((t) => t.name), notes: [],
       questions: { name: "SoulCrystal", image: null, steps: [
         { index: 0, name: "Chính", groups: [
           { name: "Kiểu chơi", kind: "exactly_one", choices: ["Dễ", "Thường", "Khó"].map((name, i) => ({ name, description: `Mức ${name.toLowerCase()}. Tác giả khuyên dùng khi mới chơi lần đầu.`, image: null, kind: "optional", picked: i === 1 })) },
