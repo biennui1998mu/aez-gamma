@@ -213,7 +213,10 @@ export function App({ api }: { api: Api }) {
   const add = useCallback((paths: string[]) => {
     if (!paths.length) return;
     queue.current.push(...paths);
-    if (!installing.current) void next();
+    if (!installing.current) {
+      setNote(null);
+      void next();
+    }
   }, [next]);
 
   const finish = async (name: string, over: string | null): Promise<Problem | null> => {
