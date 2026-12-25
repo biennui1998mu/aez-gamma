@@ -47,3 +47,9 @@
 
 - `G:\Anomaly`, `G:\GAMMA`, `G:\Download` chỉ đọc cho tới khi anh Sơn cho phép.
 - Không push, không tạo repo GitHub khi anh Sơn chưa đồng ý.
+
+## So config với máy host (26/12/2026)
+
+- So file config thắng cuối của máy anh Sơn với `host_configs.tsv` (gói kiểm co-op tối 25/12): từ 120 file lệch còn 26. 3DSS 410 lệch 6 file (máy này 5.07, đúng bản trong `mods.txt` của GAMMA; báo cáo host ghi 5.06), Atmospherics 290 lệch 17, MCM `axr_options.ltx` 1, D.O.G.M.A 2.
+- Mã config của xrRazom: máy này `32672c01` (1.388 file), host `3a8f4f7c` (1.389 file). File host có mà máy này không có: `mod_system_z_3dss_utlf_configs.ltx` (3DSS).
+- Chưa biết xrRazom có tính nhóm thời tiết, MCM và `ui`/`text` vào mã config hay không; phải biết trước khi làm phần kiểm co-op.
