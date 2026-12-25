@@ -65,6 +65,8 @@
 
 - Mọi thao tác ghi bắt đầu bằng `Store::prepare()`: trả lại việc bị tắt giữa chừng trước, rồi mới tính toán. Tính trước rồi mới trả lại sẽ ghi ra danh sách sai.
 - Nhật ký **đọc không được** khác với **không có**. File bị khóa thì chờ rồi báo lỗi, không mở tiếp như máy mới.
+- Git giao việc tải và đăng nhập cho chương trình con; dừng thì phải dừng cả nhóm (Job Object trong `job.rs`), nếu không nút Dừng treo tới khi chương trình con tự thoát.
+- Test `a_mod_without_files_can_be_mended` thỉnh thoảng báo "Mod Organizer đang mở" khi chạy song song với test mở `ModOrganizer.exe` giả: chương trình đang tắt thì Windows không cho biết đường dẫn, app coi là của mình. Chạy lại là qua.
 - File đang bị trình diệt virus đọc thì Windows báo mã 32, không phải "từ chối"; đổi tên phải chờ cả hai loại.
 - Đưa lại không được thì **không xóa** `.aez\ready`: trong đó có thể đang là thư mục mod của người chơi.
 - Không ghi được nhật ký ở bước cuối thì trả mọi thứ về cũ, để chữ "chưa làm được" luôn đúng.
