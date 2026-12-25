@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Anh Em Zone Launcher",
+  "version": "0.1.0",
+  "identifier": "vn.anhemzone.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5188",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Anh Em Zone Launcher",
+        "width": 1120,
+        "height": 740,
+        "minWidth": 820,
+        "minHeight": 560,
+        "theme": "Dark",
+        "backgroundColor": "#1c211f",
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Anh Em Zone",
+    "shortDescription": "Cài mod và chơi S.T.A.L.K.E.R. G.A.M.M.A.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser", "languages": ["English", "Vietnamese"], "displayLanguageSelector": false }
+    }
+  }
+}

@@ -6,6 +6,7 @@ pub mod fomod;
 pub mod ini;
 pub mod instance;
 pub mod journal;
+pub mod launch;
 pub mod modlist;
 pub mod package;
 pub mod procs;

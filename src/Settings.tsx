@@ -1,0 +1,64 @@
+import { useEffect, useState } from "react";
+import type { Api } from "./api";
+import { Dialog } from "./Dialog";
+import type { Snapshot } from "./types";
+
+export function size(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toLocaleString("vi", { maximumFractionDigits: 1 })} GB`;
+  return `${Math.ceil(bytes / 1e6).toLocaleString("vi")} MB`;
+}
+
+const exeName = (exe: string) => exe.replace(/^bin\/Anomaly|\.exe$/gi, "").replace(/AVX$/i, " (AVX)");
+
+export function Settings(props: {
+  api: Api;
+  snapshot: Snapshot;
+  onClose: () => void;
+  onFolder: () => void;
+  onOptions: (exe: string | null, spacewar: boolean) => void;
+  onGameSettings: () => void;
+  onDeleteCopies: () => void;
+}) {
+  const { api, snapshot } = props;
+  const [copies, setCopies] = useState<number | null>(null);
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    api.oldCopies().then((bytes) => !stale && setCopies(bytes), () => {});
+    return () => void (stale = true);
+  }, [api, snapshot]);
+  return (
+    <Dialog title="Cài đặt" onClose={props.onClose} actions={<button className="main" onClick={props.onClose}>Xong</button>}>
+      <div className="setting">
+        <div><h3>Thư mục</h3><p className="path" title={snapshot.install?.root}>{snapshot.install?.root ?? "Chưa chọn"}</p>
+          {snapshot.install && <p className="path" title={snapshot.install.gameDir}>{snapshot.install.gameDir}</p>}</div>
+        <button onClick={props.onFolder}>Chọn lại</button>
+      </div>
+      {snapshot.install && <>
+        <div className="setting">
+          <div><h3>Bản game khi bấm Chơi</h3><p className="quiet">Để "Theo game" thì app dùng bản đã chọn trong bảng đồ họa của Anomaly.</p></div>
+          <select value={snapshot.exe ?? ""} onChange={(e) => props.onOptions(e.target.value || null, snapshot.spacewar)}>
+            <option value="">Theo game</option>
+            {snapshot.exes.map((exe) => <option key={exe} value={exe}>{exeName(exe)}</option>)}
+          </select>
+        </div>
+        <div className="setting">
+          <div><h3>Bảng đồ họa của Anomaly</h3><p className="quiet">Chỉnh DirectX, độ phân giải, bóng đổ.</p></div>
+          <button onClick={props.onGameSettings}>Mở</button>
+        </div>
+        <button className="setting" role="switch" aria-checked={snapshot.spacewar} onClick={() => props.onOptions(snapshot.exe, !snapshot.spacewar)}>
+          <div><h3>Hiện là Spacewar trên Steam</h3><p className="quiet">Cần bật để mời bạn chơi chung qua Steam.</p></div>
+          <span className="switch"><i /></span>
+        </button>
+        <div className="setting">
+          <div><h3>Bản cũ của mod</h3>
+            <p className="quiet">{copies === null ? "Đang tính" : copies === 0 ? "Không có bản cũ nào." : `${size(copies)}, giữ lại để hoàn tác.`}</p>
+            {sure && <p className="notice bad">Xóa hẳn {size(copies ?? 0)}. Sau đó không hoàn tác được các lần gỡ và thay mod trước đây.</p>}</div>
+          {!!copies && (sure
+            ? <button className="danger" onClick={() => { setSure(false); props.onDeleteCopies(); }}>Xóa hẳn</button>
+            : <button onClick={() => setSure(true)}>Dọn</button>)}
+        </div>
+      </>}
+    </Dialog>
+  );
+}
