@@ -1,0 +1,41 @@
+# Yêu cầu người dùng: Anh Em Zone Launcher
+
+## Vấn đề và người dùng
+
+Anh Sơn và nhóm bạn chơi STALKER Anomaly + G.A.M.M.A. co-op bằng xrRazom. Hiện phải dùng GAMMA Launcher, Mod Organizer 2, chép exe bằng tay và so mod bằng script. Người dùng chính của app là **người bạn không rành máy**.
+
+Nguyên văn anh Sơn (25/12/2026):
+
+> Cài đặt giờ khó quá, từ "G:\Anomaly", "G:\GAMMA" hãy build cho tôi 1 "real" app vừa quản lý mod, vừa update được launcher gamma, bạn tôi cài ấn 1 nút chạy luôn, muốn thêm mod nào thì sẽ add mod như mod organizer hiện tại, nhưng những cái khác cần hỗ trợ support cài đặt dễ hơn
+
+> Muốn cài thêm mod nào, kéo vào launcher là được, và có thể sắp xếp
+
+Chuyện thật tối 25/12, app phải làm cho không xảy ra nữa:
+
+1. Bộ cài GAMMA dọn bản cũ rồi tải hụt 4 mod (494, GIMP 461, SSS 190, Atmospherics 290), không báo gì. Ba thư mục còn vỏ rỗng hoặc gần rỗng, MO2 vẫn hiện là đang bật.
+2. Cập nhật GAMMA đặt lại thứ tự mod, tắt 34 mod tự thêm, đè MCM và exe của xrRazom.
+3. Hai máy cùng 624 mod, cùng tên, cùng thứ tự, vẫn bị host từ chối vì nội dung config khác nhau. So tên là không đủ.
+4. Hai máy cài cùng một mod nhưng tick lựa chọn FOMOD khác nhau (SoulCrystal).
+
+## Phạm vi
+
+**Có:** cài mới từ đầu; nhận bản cài có sẵn; một nút Chơi; danh sách mod (bật/tắt, kéo sắp xếp, nhóm, tìm, hoàn tác); kéo thả file zip/7z/rar để cài, có FOMOD; cập nhật GAMMA; kiểm và sửa mod thiếu/hỏng; gói đồng bộ cho bạn; kiểm co-op; bộ cài `.exe`.
+
+**Không:** vượt captcha hay chống bot của ModDB; phân phát lại file mod của tác giả khác; tài khoản, máy chủ riêng; game khác; Linux.
+
+## Tiêu chí nghiệm thu
+
+1. Trỏ app vào `G:\Anomaly` và `G:\GAMMA`: hiện đúng số mod, đúng thứ tự và nhóm như MO2, không sửa file nào.
+2. Nút Chơi mở game với đủ mod, người dùng không thấy MO2.
+3. Kéo một file `.zip`/`.7z`/`.rar` vào cửa sổ là cài được, kể cả file có FOMOD hoặc thư mục bọc ngoài; mod mới nằm ở nhóm mod tự thêm và bật sẵn.
+4. Kéo mod đổi thứ tự, đóng mở app và mở MO2 đều thấy thứ tự mới; hoàn tác được.
+5. Xóa nội dung một mod GAMMA trong bản thử: app phát hiện, nói tên mod, bấm Sửa là đủ lại, đúng md5.
+6. Ngắt mạng hoặc tắt app giữa lúc cập nhật: bản đang chơi vẫn nguyên và chơi được; mở lại thì tải tiếp.
+7. Sau khi cập nhật GAMMA: mod tự thêm, thứ tự, MCM và exe xrRazom còn nguyên.
+8. Máy bạn chưa có gì: cài app, mở gói đồng bộ, bấm một nút, chỉ phải chọn ổ và tick ô xác minh khi ModDB hỏi.
+9. Hai máy lệch config: app nói tên mod lệch và bên nào cần sửa, trước khi vào phòng.
+
+## Câu hỏi còn mở
+
+- 34 mod tự thêm lấy từ đâu (link gốc)? App nhập từ `meta.ini` và `G:\Download`, thiếu link thì hỏi người tạo gói.
+- Có đưa app lên GitHub để bạn tải và tự cập nhật không? Cần anh Sơn đồng ý trước khi tạo repo.
