@@ -24,7 +24,7 @@
 
 ## Kết quả giai đoạn 0 (26/12/2026)
 
-1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Windows Defender không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Chưa mở game thật bằng app.**
+1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Kaspersky đang chạy trên máy anh Sơn không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Chưa mở game thật bằng app.**
 2. **Tải trong cửa sổ web của app: được.** Trang giả có nút tải, trang chờ, chuyển hướng: file 30 MB vào đúng thư mục chỉ định, giống từng byte, không hiện hộp lưu (`src-tauri/examples/download.rs`). Chưa thử với ModDB thật.
 3. **Danh sách 858 dòng: mượt.** Trong cửa sổ thật với bản cài thật, cuộn nhanh 240 khung: giữa 4,2 ms, tối đa 5,3 ms. Mở app tới lúc thấy danh sách: 1,8 giây (bản debug).
 
@@ -35,6 +35,13 @@
 - Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered` vào địa chỉ. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
 - App thật: đặt `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` rồi điều khiển qua cổng đó. Thư mục đang chọn nằm ở `%APPDATA%\vn.anhemzone.launcher\settings.json`; trỏ nó vào bản GAMMA giả khi thử thao tác ghi.
 - `crates/probe` chép thành `bin\AnomalyDX11AVX.exe` thì đóng vai game, tự chạy 14 giây và ghi `report.txt`.
+
+## Bài học từ review (26/12/2026)
+
+- Mọi thao tác ghi bắt đầu bằng `Store::prepare()`: trả lại việc bị tắt giữa chừng trước, rồi mới tính toán. Tính trước rồi mới trả lại sẽ ghi ra danh sách sai.
+- Nhật ký **đọc không được** khác với **không có**. File bị khóa thì chờ rồi báo lỗi, không mở tiếp như máy mới.
+- Không ghi được nhật ký ở bước cuối thì trả mọi thứ về cũ, để chữ "chưa làm được" luôn đúng.
+- Từ lúc bấm Chơi tới lúc game hiện (đo 1,3 giây với 624 mod) chưa có tiến trình game, nên phải tự nhớ cờ `running` để khóa thao tác ghi.
 
 ## Quy tắc riêng
 

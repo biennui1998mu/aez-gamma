@@ -32,6 +32,8 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 
 ## Đang làm: các chặng
 
+**Chặng 0 xong, chặng 1 xong phần code (26/12/2026)**, chờ anh Sơn dùng thử trên bản cài thật. Số đo ở [NOTES.md](NOTES.md).
+
 | Chặng | Kết quả dùng được |
 |---|---|
 | 0. Thử kỹ thuật | Trả lời bằng số: mở game bằng `usvfs` từ Rust; tải ModDB trong WebView2 của Tauri tới đúng thư mục; danh sách 900 dòng kéo mượt |
@@ -42,11 +44,13 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 
 ## Còn lại
 
-- Concept giao diện (làm trước khi code giao diện): một màn chính có nút Chơi và trạng thái, một màn danh sách mod.
-- `tech-lead` soát kế hoạch này trước khi code chặng 1.
+- Mở game thật bằng app một lần (chưa làm; mới thử với game giả).
+- Kéo file từ Explorer vào cửa sổ bằng tay (mới giả lập sự kiện thả file).
+- Chặng 2 trở đi.
 
 ## Quyết định
 
+- **Mod đơn giản cài ngay khi thả**, không hỏi; chỉ hỏi khi có lựa chọn, đã có bản cũ, hoặc đang có mod trống mà file có thể lấp vào.
 - **Nạp mod:** thử `usvfs` trực tiếp ở chặng 0. Không ổn thì gọi `ModOrganizer.exe` chạy ngầm. Không chép mod vào thư mục game.
 - **Giấy phép:** `usvfs` là GPL-3.0 nên app theo GPL-3.0.
 - **Gói đồng bộ chỉ chứa danh sách** (tên, link, md5, lựa chọn FOMOD, thứ tự, cấu hình), không chứa file mod của tác giả khác.
