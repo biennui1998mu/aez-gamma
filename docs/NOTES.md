@@ -29,7 +29,7 @@
 - Danh sách tải có md5: `https://stalker-gamma.com/api/client/v1/mods/list`, giống hệt `mods.txt` đã cài.
 - App nhớ commit đã lắp ở `.aez\gamma.json`. GAMMA Launcher chạy sau app thì HEAD của clone đổi, khi đó lấy HEAD làm chuẩn.
 - Kiểm với bản cài thật, chỉ đọc: giải nén lại 307 file trong `downloads` bằng code của app thì không thiếu file nào so với thư mục mod; giả bản đang cài là 12/09/2026 thì app tính ra 6 mod mới, 2 mod đổi, 240 file lẻ, giữ 19 file (exe xrRazom, MCM), hết 5 giây.
-- 7 thư mục mod ghi trong danh sách của GAMMA không có trong file nén (tác giả đổi file); bộ cài gốc bỏ qua, app cũng vậy.
+- Vài thư mục mod ghi trong danh sách của GAMMA không có trong file nén (tác giả đổi file); bộ cài gốc bỏ qua, app cũng vậy.
 - **ModDB trong cửa sổ app: được.** Trang `/addons/start/<id>` tự tải sau vài giây, thử với 2 mod thật, đúng md5, không hiện ô hỏi người. `curl` vào thẳng trang đó thì bị 403.
 - Mạng chặn ModDB theo tên miền thì app hỏi địa chỉ ở 1.1.1.1 và mở cửa sổ ModDB bằng địa chỉ đó; chặn kiểu khác thì báo bật VPN. **Chưa thử được cảnh bị chặn thật:** lúc làm, mạng ở đây vào thẳng được.
 
