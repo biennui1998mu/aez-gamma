@@ -1,6 +1,6 @@
 /** A made-up installation for working on the window in a browser. Never part of the built app. */
 import type { Api, DropEvent } from "./api";
-import type { Finding, Line, PackageView, Snapshot } from "./types";
+import type { Finding, JobEvent, Line, PackageView, People, Snapshot } from "./types";
 
 const GROUPS = ["Nền tảng", "Âm thanh", "Đồ họa và thời tiết", "Hoạt ảnh và mô hình", "Vũ khí", "Giao diện", "Sinh tồn", "Quái vật", "Nhiệm vụ", "Shaders", "Mods of Mod"];
 const WORDS = ["Weapon", "Better", "Sound", "Overhaul", "Hud", "Zone", "Night", "Reload", "Textures", "Repair", "Ammo", "Dynamic", "Mutant", "Scopes", "Patch", "Weathers"];
@@ -33,11 +33,37 @@ export function mock(): Api {
   const future: { lines: Line[]; label: string }[] = [];
   let running = false;
   let tellDrop: (e: DropEvent) => void = () => {};
+  let gamma = "12/09/2026 (3d3ca7d)";
+  let repo = "biennui1998mu/gamma-mods";
+  let stopped = false;
+  let tellJob: (e: JobEvent) => void = () => {};
+  const now = Date.now() / 1000;
+  const marks = (from: Line[]) => from.map((l) => (l.kind === "separator" ? "|" : !l.on ? "." : l.number ? "g" : "m")).join("");
+  const people: People = { me: query.has("signedout") ? null : "biennui1998mu", mayPush: query.has("uninvited") ? false : true, players: query.has("nobody") ? [] : [
+    { name: "biennui1998mu", time: now - 7300, gamma, on: 612, own: 35, bytes: 13_800_000_000, marks: marks(make(820)) },
+    { name: "an-em-hai", time: now - 400, gamma: "17/12/2026 (91ad391)", on: 588, own: 12, bytes: 2_100_000_000, marks: marks(make(760).map((l, i) => ({ ...l, on: l.on && i % 7 !== 0 }))) },
+    { name: "mot-nguoi-co-ten-dai-lam-luon-do", time: now - 9 * 86400, gamma: "", on: 40, own: 0, bytes: 0, marks: marks(make(40)) },
+  ] };
+  /** Plays a log at the pace of the real thing. */
+  const play = async (title: string, lines: [tone: "command" | "output" | "good" | "bad", text: string][], meters = 20) => {
+    stopped = false;
+    for (const [tone, text] of lines) {
+      tellJob({ kind: "log", tone, text, again: false });
+      await wait(0, 120);
+      if (tone !== "command") continue;
+      for (let i = 1; i <= meters; i++) {
+        if (stopped) throw { message: "Đã dừng.", detail: "" };
+        tellJob({ kind: "step", title, done: i, total: meters });
+        tellJob({ kind: "log", tone: "output", text: `Receiving objects: ${Math.round((i / meters) * 100)}% (${i * 113}/${meters * 113}), ${(i * 9.7).toFixed(1)} MiB | 11.20 MiB/s`, again: i > 1 });
+        await wait(0, query.has("slow") ? 900 : 60);
+      }
+    }
+  };
   let tellUnpacked: (p: number) => void = () => {};
   const snap = (): Snapshot => ({
-    install: query.has("none") ? null : { root: "G:\\GAMMA", gameDir: "G:\\Anomaly", version: "920" },
+    install: query.has("none") ? null : { root: "G:\\GAMMA", gameDir: "G:\\Anomaly", version: "920", gamma },
     lines, undo: past.at(-1)?.label ?? null, redo: future.at(-1)?.label ?? null,
-    busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null,
+    busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null, repo,
   });
   const change = (label: string, edit: (l: Line[]) => Line[]) => {
     past.push({ lines, label });
@@ -112,6 +138,40 @@ export function mock(): Api {
     showFolder: () => refuse("Không mở được thư mục."),
     oldCopies: () => wait(2_340_000_000),
     deleteOldCopies: () => wait(snap()),
+    scene: () => wait(query.has("noscene") ? null : { src: `/sandbox/scene${query.get("scene") ?? 0}.jpg`, place: "Cordon" }),
+    setRepo: (value) => { repo = value; return wait(snap()); },
+    openRepo: () => refuse("Không mở được trình duyệt."),
+    people: () => (query.has("offline") ? refuse("Không kết nối được GitHub. Kiểm tra mạng rồi bấm Tải lại.") : wait(people, 500)),
+    signIn: async () => { await wait(0, 800); people.me = "biennui1998mu"; },
+    push: async () => {
+      await play("Đẩy mod lên GitHub", [["command", "git push origin main"], ["output", "To https://github.com/biennui1998mu/gamma-mods.git"], ["good", "Đã đồng bộ lên GitHub."]]);
+      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false };
+    },
+    planList: async (by) => {
+      await play("Đọc file mod", [["output", `Đọc list của ${by}`]]);
+      return {
+        by, time: now - 400, newMods: ["Better Snow", "497- Upgrade Tooltips - verdatim"], changedMods: ["Mods of Mod Patch"], off: lines.slice(2, 14).map((l) => l.name), on: [], order: true,
+        downloadFiles: 812, downloadBytes: 1_930_000_000, missing: ["498- Smart Melee Targeting - Jack_Harris"], differs: ["12- Weapon Patch - Grok"], tooBig: [],
+        gammaHere: gamma, gammaThere: "17/12/2026 (91ad391)", nothing: query.has("same"),
+      };
+    },
+    takeList: async () => { await play("Tải mod của anh em", [["command", "git fetch origin (212 file)"], ["good", "Đã lắp xong list."]]); return change("Lấy list của an-em-hai", (l) => l); },
+    gammaCheck: () => wait(!query.has("uptodate") && gamma.startsWith("12"), 300),
+    planGamma: async () => {
+      await play("Đọc bản mới", [["command", "git fetch origin main"]]);
+      return { reach: query.has("blocked") ? "closed" : "open", preview: {
+        from: gamma, to: "17/12/2026 (91ad391)", news: ["Fixed SSS conflicts", "Added Better Upgrade Tooltips by verdatim", "Added GAMMA Mags Reloaded"],
+        newMods: ["497- Better Upgrade Tooltips - verdatim", "498- Smart Melee Targeting - Jack_Harris"], changedMods: ["190- Screen Space Shaders 24 - Ascii1457"], mended: [],
+        files: 240, fromModdb: 5, fromElsewhere: 3, atHand: 0, kept: ["G:/Anomaly/bin/AnomalyDX11AVX.exe"], replaced: [], nothing: false,
+      } };
+    },
+    updateGamma: async () => {
+      await play("Tải mod của GAMMA", [["command", "mở https://www.moddb.com/addons/start/304678"], ["command", "curl -L https://github.com/a/b/archive/main.zip"], ["good", "Đã cập nhật xong."]]);
+      gamma = "17/12/2026 (91ad391)";
+      return { snapshot: await change("Cập nhật GAMMA", (l) => l), left: query.has("left") ? [{ name: "498- Smart Melee Targeting - Jack_Harris", why: "ModDB ngắt giữa chừng." }] : [] };
+    },
+    stopJob: () => { stopped = true; return wait(undefined); },
+    onJob: (tell) => { tellJob = tell; return () => {}; },
     onDrop: (tell) => { tellDrop = tell; return () => {}; },
     onUnpacked: (tell) => { tellUnpacked = tell; return () => {}; },
     onGame: () => () => {},

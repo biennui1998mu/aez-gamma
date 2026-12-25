@@ -14,6 +14,7 @@ roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
+image = { version = "0.25", default-features = false, features = ["dds", "jpeg"] }
 walkdir = "2"
 
 [target."cfg(windows)".dependencies]

@@ -234,7 +234,8 @@ fn an_update_keeps_what_the_player_changed() {
     assert_eq!(preview.changed_mods, ["3- B - X"]);
     let mut kept = vec![format!("{MCM}/gamedata/configs/axr_options.ltx"), format!("{}/bin/Anomaly.exe", world.store.inst.game_dir.to_string_lossy().replace('\\', "/"))];
     let mut got = preview.kept.clone();
-    (kept.sort(), got.sort());
+    kept.sort();
+    got.sort();
     assert_eq!(got, kept);
     assert_eq!(preview.replaced, ["Tweaks/gamedata/configs/edited.ltx"]);
     assert_eq!(left.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["5- D - X"]);

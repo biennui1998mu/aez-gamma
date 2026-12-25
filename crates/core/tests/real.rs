@@ -183,3 +183,19 @@ fn plans_from_an_older_state() {
     println!("{:?}\n{} -> {}\nmới {:?}\nđổi {:?}\nsửa {:?}\nfile {} moddb {} khác {} sẵn {}\ngiữ {:?}\nthay {} {:?}\nnews {}", start.elapsed(), p.from, p.to, p.new_mods, p.changed_mods, p.mended,
         p.files, p.from_moddb, p.from_elsewhere, p.at_hand, p.kept, p.replaced.len(), &p.replaced[..p.replaced.len().min(12)], p.news.len());
 }
+
+/// Writes a few views of the Zone into the folder named by `AEZ_TMP`, also for the made-up installation.
+#[test]
+#[ignore = "needs the real installation"]
+fn views() {
+    let inst = real();
+    let list = ModList::parse(&std::fs::read_to_string(inst.modlist_path()).unwrap());
+    let active: Vec<_> = list.shown().filter(|e| e.is_on() && !e.is_separator()).map(|e| inst.mod_dir(&e.name)).collect();
+    let to = std::path::PathBuf::from(std::env::var("AEZ_TMP").unwrap());
+    for seed in 0..6 {
+        let start = Instant::now();
+        let view = aez_core::art::scene(&active, seed * 1_000_003).unwrap();
+        println!("{seed} {:?} {} kB {:?}", view.place, view.jpeg.len() / 1000, start.elapsed());
+        std::fs::write(to.join(format!("scene{seed}.jpg")), view.jpeg).unwrap();
+    }
+}

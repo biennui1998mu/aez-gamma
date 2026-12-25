@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carried, dropBefore, gapAt, landing, offsetsOf, plain, rowsOf, stepBefore } from "./list";
+import { carried, dropBefore, gapAt, landing, marksOf, marksOfText, offsetsOf, plain, rowsOf, stepBefore } from "./list";
 import type { Line } from "./types";
 
 const mod = (name: string, on = true, number: number | null = 1): Line => ({ name, title: name, author: null, number, kind: "mod", on, missing: false });
@@ -55,5 +55,17 @@ describe("dragging", () => {
     expect(stepBefore(LINES, ["Súng a"], 1)).toBe("Empty");
     expect(stepBefore(LINES, ["d"], 1)).toBeUndefined();
     expect(stepBefore(LINES, ["top"], -1)).toBeUndefined();
+  });
+});
+
+describe("strip", () => {
+  it("draws a shared list like the own one", () => {
+    const own = marksOf(LINES, none).map((g) => g.map((m) => m.look));
+    expect(own).toEqual([["on"], ["on", "off"], [], ["mine", "on"]]);
+    expect(marksOfText("g|g.||mg").map((g) => g.map((m) => m.look))).toEqual(own);
+    expect(marksOfText("")).toEqual([[]]);
+  });
+  it("shows trouble before anything else", () => {
+    expect(marksOf(LINES, new Set(["b"]))[1]![1]!.look).toBe("bad");
   });
 });

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Conflicts, Finding, GameEvent, PackageView, Problem, Snapshot, Start } from "./types";
+import type { Conflicts, Finding, GameEvent, GammaUpdate, JobEvent, Left, PackageView, People, Problem, Pushed, Snapshot, Start, TakePreview } from "./types";
 
 export type DropEvent = { kind: "over" } | { kind: "leave" } | { kind: "drop"; paths: string[] };
 
@@ -31,6 +31,19 @@ export interface Api {
   showFolder(name: string | null): Promise<void>;
   oldCopies(): Promise<number>;
   deleteOldCopies(): Promise<Snapshot>;
+  scene(): Promise<{ src: string; place: string | null } | null>;
+  setRepo(repo: string): Promise<Snapshot>;
+  openRepo(): Promise<void>;
+  people(): Promise<People>;
+  signIn(): Promise<void>;
+  push(): Promise<Pushed>;
+  planList(name: string): Promise<TakePreview>;
+  takeList(): Promise<Snapshot>;
+  gammaCheck(): Promise<boolean>;
+  planGamma(): Promise<GammaUpdate>;
+  updateGamma(): Promise<{ snapshot: Snapshot; left: Left[] }>;
+  stopJob(): Promise<void>;
+  onJob(tell: (event: JobEvent) => void): () => void;
   onDrop(tell: (event: DropEvent) => void): () => void;
   onUnpacked(tell: (percent: number) => void): () => void;
   onGame(tell: (event: GameEvent) => void): () => void;
@@ -65,6 +78,19 @@ const real: Api = {
   showFolder: (name) => invoke("show_folder", { name }),
   oldCopies: () => invoke("old_copies"),
   deleteOldCopies: () => invoke("delete_old_copies"),
+  scene: () => invoke("scene"),
+  setRepo: (repo) => invoke("set_repo", { repo }),
+  openRepo: () => invoke("open_repo"),
+  people: () => invoke("sync_people"),
+  signIn: () => invoke("sign_in"),
+  push: () => invoke("sync_push"),
+  planList: (name) => invoke("sync_plan", { name }),
+  takeList: () => invoke("sync_take"),
+  gammaCheck: () => invoke("gamma_check"),
+  planGamma: () => invoke("gamma_plan"),
+  updateGamma: () => invoke("gamma_update"),
+  stopJob: () => invoke("stop_job"),
+  onJob: (tell) => later(listen<JobEvent>("job", (e) => tell(e.payload))),
   onDrop: (tell) =>
     later(
       getCurrentWebview().onDragDropEvent(({ payload }) => {

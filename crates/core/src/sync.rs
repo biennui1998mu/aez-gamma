@@ -104,6 +104,9 @@ pub struct Player {
     pub on: usize,
     pub own: usize,
     pub bytes: u64,
+    /// The list in order, a letter for each line: `|` a group, `m` an own mod, `g` one of
+    /// G.A.M.M.A., `.` a mod that is off.
+    pub marks: String,
 }
 
 struct Local {
@@ -260,6 +263,7 @@ impl Sync {
             let Ok((list, _)) = self.read_list(&tip, &name, job) else { continue };
             found.push(Player {
                 on: list.list.iter().filter(|l| l.on && !l.name.ends_with(SEPARATOR)).count(),
+                marks: marks(&list),
                 own: list.own.len(), time: list.time, gamma: list.gamma, bytes: list.bytes, name,
             });
         }
@@ -646,6 +650,16 @@ impl Lines {
         let lines = store.lines().into_iter().filter(|l| l.kind != crate::store::Kind::Fixed);
         Self(lines.map(|l| Listed { on: l.on, name: l.name }).collect())
     }
+}
+
+fn marks(list: &Shared) -> String {
+    let own: HashSet<&str> = list.own.iter().map(String::as_str).collect();
+    list.list.iter().map(|l| match l {
+        l if l.name.ends_with(SEPARATOR) => '|',
+        l if !l.on => '.',
+        l if own.contains(l.name.as_str()) => 'm',
+        _ => 'g',
+    }).collect()
 }
 
 fn readable(list: &Shared) -> String {

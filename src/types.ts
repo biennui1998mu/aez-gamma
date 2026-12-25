@@ -9,7 +9,7 @@ export interface Line {
 }
 
 export interface Snapshot {
-  install: { root: string; gameDir: string; version: string | null } | null;
+  install: { root: string; gameDir: string; version: string | null; gamma: string } | null;
   /** Lowest priority first; a mod further down wins. */
   lines: Line[];
   undo: string | null;
@@ -19,6 +19,8 @@ export interface Snapshot {
   exe: string | null;
   exes: string[];
   spacewar: boolean;
+  /** Where lists are shared. */
+  repo: string;
   /** A change that was cut off and has just been put back. */
   recovered: string | null;
 }
@@ -84,3 +86,74 @@ export interface PackageView {
 }
 
 export type GameEvent = { kind: "started" } | { kind: "closed"; code: number } | { kind: "failed"; error: Problem };
+
+export type JobEvent =
+  | { kind: "log"; tone: "command" | "output" | "good" | "bad"; text: string; again: boolean }
+  | { kind: "step"; title: string; done: number; total: number };
+
+export interface Player {
+  name: string;
+  /** Seconds since 1970. */
+  time: number;
+  gamma: string;
+  on: number;
+  own: number;
+  bytes: number;
+  /** A letter for each line of the list: `|` group, `m` own mod, `g` of G.A.M.M.A., `.` off. */
+  marks: string;
+}
+export interface People {
+  players: Player[];
+  me: string | null;
+  mayPush: boolean | null;
+}
+export interface Pushed {
+  by: string;
+  mods: number;
+  files: number;
+  bytes: number;
+  sentFiles: number;
+  sentBytes: number;
+  tooBig: string[];
+  same: boolean;
+}
+export interface TakePreview {
+  by: string;
+  time: number;
+  newMods: string[];
+  changedMods: string[];
+  off: string[];
+  on: string[];
+  order: boolean;
+  downloadFiles: number;
+  downloadBytes: number;
+  missing: string[];
+  differs: string[];
+  tooBig: string[];
+  gammaHere: string;
+  gammaThere: string;
+  nothing: boolean;
+}
+export interface GammaPreview {
+  from: string;
+  to: string;
+  news: string[];
+  newMods: string[];
+  changedMods: string[];
+  mended: string[];
+  files: number;
+  fromModdb: number;
+  fromElsewhere: number;
+  atHand: number;
+  kept: string[];
+  replaced: string[];
+  nothing: boolean;
+}
+export interface GammaUpdate {
+  preview: GammaPreview;
+  reach: "open" | "open_with_other_names" | "closed" | null;
+}
+export interface Left {
+  name: string;
+  why: string;
+}

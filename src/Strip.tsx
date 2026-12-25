@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { groupsOf, isMine } from "./list";
+import type { Mark } from "./list";
 import type { Line } from "./types";
 
 const GROUP_GAP = 4;
@@ -7,25 +7,24 @@ const GROUP_GAP = 4;
 const WIDEST = 12;
 
 /** Every mod as one upright mark, in the order of the list: left loads first, right wins. */
-export function Strip(props: { lines: Line[]; trouble: ReadonlySet<string>; onPick: (name: string) => void }) {
-  const { lines, trouble } = props;
+export function Strip(props: { groups: Mark[][]; onPick?: (name: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<{ x: number; line: Line } | null>(null);
 
   const marks = useMemo(() => {
-    const groups = groupsOf(lines).filter((g) => g.mods.length > 0);
-    const count = groups.reduce((sum, g) => sum + g.mods.length, 0);
+    const groups = props.groups.filter((g) => g.length > 0);
+    const count = groups.reduce((sum, g) => sum + g.length, 0);
     if (!count || !width) return [];
     const gap = Math.min(GROUP_GAP, (width * 0.2) / groups.length);
     const step = Math.min(WIDEST, (width - gap * (groups.length - 1)) / count);
     let x = 0;
     return groups.flatMap((g) => {
-      const list = g.mods.map((line, i) => ({ line, x: x + i * step, step }));
-      x += g.mods.length * step + gap;
+      const list = g.map((mark, i) => ({ ...mark, x: x + i * step, step }));
+      x += g.length * step + gap;
       return list;
     });
-  }, [lines, width]);
+  }, [props.groups, width]);
 
   useEffect(() => {
     const element = canvas.current!;
@@ -45,25 +44,25 @@ export function Strip(props: { lines: Line[]; trouble: ReadonlySet<string>; onPi
     const style = getComputedStyle(element);
     const bone = style.getPropertyValue("--bone").trim();
     const rust = style.getPropertyValue("--rust").trim();
-    for (const { line, x, step } of marks) {
-      const bad = trouble.has(line.name);
+    for (const { look, x, step } of marks) {
+      const bad = look === "bad";
       // Wide marks get a hair of space between them; narrow ones would turn to mist.
       const wide = Math.max(bad ? 3 : 0.5, step > 3 ? step - 1 : step);
-      pen.globalAlpha = bad ? 1 : line.on ? (isMine(line) ? 1 : 0.5) : 0.14;
+      pen.globalAlpha = { bad: 1, mine: 1, on: 0.5, off: 0.14 }[look];
       pen.fillStyle = bad ? rust : bone;
       const tall = bad ? height : height * 0.72;
       pen.fillRect(x, height - tall, wide, tall);
     }
-  }, [marks, trouble, width]);
+  }, [marks, width]);
 
   const find = (clientX: number) => {
     const x = clientX - canvas.current!.getBoundingClientRect().left;
     let best = marks[0];
     for (const mark of marks) if (mark.x <= x) best = mark;
-    return best && { x, line: best.line };
+    return best?.line && { x, line: best.line };
   };
   return (
-    <div className="strip">
+    <div className={props.onPick ? "strip" : "strip still"}>
       <canvas
         ref={canvas}
         aria-hidden="true"
@@ -71,7 +70,7 @@ export function Strip(props: { lines: Line[]; trouble: ReadonlySet<string>; onPi
         onPointerLeave={() => setHover(null)}
         onClick={(e) => {
           const found = find(e.clientX);
-          if (found) props.onPick(found.line.name);
+          if (found) props.onPick?.(found.line.name);
         }}
       />
       {hover && (

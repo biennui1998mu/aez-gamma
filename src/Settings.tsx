@@ -2,11 +2,7 @@ import { useEffect, useState } from "react";
 import type { Api } from "./api";
 import { Dialog } from "./Dialog";
 import type { Snapshot } from "./types";
-
-export function size(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toLocaleString("vi", { maximumFractionDigits: 1 })} GB`;
-  return `${Math.ceil(bytes / 1e6).toLocaleString("vi")} MB`;
-}
+import { gammaName, size } from "./words";
 
 const exeName = (exe: string) => exe.replace(/^bin\/Anomaly|\.exe$/gi, "").replace(/AVX$/i, " (AVX)");
 
@@ -18,10 +14,14 @@ export function Settings(props: {
   onOptions: (exe: string | null, spacewar: boolean) => void;
   onGameSettings: () => void;
   onDeleteCopies: () => void;
+  locked: boolean;
+  onUpdate: () => void;
+  onRepo: (repo: string) => Promise<boolean>;
 }) {
   const { api, snapshot } = props;
   const [copies, setCopies] = useState<number | null>(null);
   const [sure, setSure] = useState(false);
+  const [repo, setRepo] = useState(snapshot.repo);
   useEffect(() => {
     let stale = false;
     api.oldCopies().then((bytes) => !stale && setCopies(bytes), () => {});
@@ -50,6 +50,15 @@ export function Settings(props: {
           <div><h3>Hiện là Spacewar trên Steam</h3><p className="quiet">Cần bật để mời bạn chơi chung qua Steam.</p></div>
           <span className="switch"><i /></span>
         </button>
+        <div className="setting">
+          <div><h3>{gammaName(snapshot.install.gamma)}</h3><p className="quiet">Xem có bản mới không, và tải lại các mod GAMMA đang trống.</p></div>
+          <button disabled={props.locked} onClick={props.onUpdate}>Kiểm tra</button>
+        </div>
+        <form className="setting" onSubmit={(e) => { e.preventDefault(); void props.onRepo(repo); }}>
+          <label className="field grow"><h3>Repo mod chung</h3>
+            <input value={repo} spellCheck={false} placeholder="ten/repo" onChange={(e) => setRepo(e.target.value)} /></label>
+          <button type="submit" disabled={repo.trim() === snapshot.repo}>Đổi repo</button>
+        </form>
         <div className="setting">
           <div><h3>Bản cũ của mod</h3>
             <p className="quiet">{copies === null ? "Đang tính" : copies === 0 ? "Không có bản cũ nào." : `${size(copies)}, giữ lại để hoàn tác.`}</p>

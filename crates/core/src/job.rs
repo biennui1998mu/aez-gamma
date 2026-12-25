@@ -82,6 +82,9 @@ impl<'a> Job<'a> {
     pub fn check(&self) -> Result<()> {
         if self.stopped() { Err(Error::new("Đã dừng.")) } else { Ok(()) }
     }
+    pub fn send(&self, event: Event) {
+        (self.send)(event);
+    }
     pub fn log(&self, tone: Tone, text: impl Into<String>) {
         (self.send)(Event::Log { tone, text: text.into(), again: false });
     }

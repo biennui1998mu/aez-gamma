@@ -1,13 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod helper;
+mod jobs;
+mod moddb;
 
 use aez_core::files::{Conflicts, ModConflicts};
 use aez_core::fomod::View;
 use aez_core::instance::Busy;
 use aez_core::package::{self, Package, Part, Plan};
 use aez_core::store::{check_name, Finding, Line};
-use aez_core::{launch, Error, Instance, Result, Store};
+use aez_core::sync::DEFAULT_REPO;
+use aez_core::{gamma, launch, Error, Instance, Result, Store};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +27,10 @@ struct Settings {
     exe: Option<String>,
     /// Shows the game to Steam friends as Spacewar, which invitations need. `None`: as in Mod Organizer.
     spacewar: Option<bool>,
+    /// Where lists are shared, as `owner/name` on GitHub or any address Git knows. `None`: the group's own.
+    repo: Option<String>,
+    /// Where the download list of G.A.M.M.A. comes from. Only tests set this.
+    list: Option<String>,
 }
 
 #[derive(Default)]
@@ -35,12 +42,17 @@ struct Inner {
     /// Mods without files when the package was opened: it may be meant to mend one of them.
     broken: Vec<String>,
     running: bool,
+    /// Uploading, downloading or updating. One at a time, and the list stays as it is meanwhile.
+    job: bool,
+    /// Which G.A.M.M.A. is installed, in words. Asking Git takes a moment, so it is kept.
+    gamma: String,
 }
 
 #[derive(Default)]
 struct App {
     inner: Mutex<Inner>,
     stop: Arc<AtomicBool>,
+    jobs: jobs::Jobs,
 }
 
 impl App {
@@ -61,6 +73,9 @@ impl Inner {
         if self.running {
             return Err(Error::new("Game đang mở. Hãy thoát game rồi làm lại."));
         }
+        if self.job {
+            return Err(Error::new("App đang tải hoặc đồng bộ. Hãy chờ xong, hoặc bấm Dừng ở Nhật ký."));
+        }
         self.store()
     }
 }
@@ -77,6 +92,7 @@ struct Snapshot {
     exe: Option<String>,
     exes: Vec<String>,
     spacewar: bool,
+    repo: String,
     /// A change that was cut off and has just been put back.
     recovered: Option<String>,
 }
@@ -87,6 +103,8 @@ struct Install {
     root: PathBuf,
     game_dir: PathBuf,
     version: Option<String>,
+    /// The day and the short name of the installed state; the version number hardly ever moves.
+    gamma: String,
 }
 
 fn steam_id(settings: &Settings, inst: &Instance) -> Option<String> {
@@ -100,7 +118,7 @@ fn steam_id(settings: &Settings, inst: &Instance) -> Option<String> {
 fn snapshot(inner: &Inner) -> Snapshot {
     let inst = inner.store.as_ref().map(|s| &s.inst);
     Snapshot {
-        install: inst.map(|i| Install { root: i.root.clone(), game_dir: i.game_dir.clone(), version: i.gamma_version() }),
+        install: inst.map(|i| Install { root: i.root.clone(), game_dir: i.game_dir.clone(), version: i.gamma_version(), gamma: inner.gamma.clone() }),
         lines: inner.store.as_ref().map(Store::lines).unwrap_or_default(),
         undo: inner.store.as_ref().and_then(|s| s.undo_label().map(str::to_string)),
         redo: inner.store.as_ref().and_then(|s| s.redo_label().map(str::to_string)),
@@ -109,6 +127,7 @@ fn snapshot(inner: &Inner) -> Snapshot {
         exe: inner.settings.exe.clone(),
         exes: inst.map(|i| launch::choices(&i.game_dir)).unwrap_or_default(),
         spacewar: inst.is_some_and(|i| steam_id(&inner.settings, i).as_deref() == Some("480")),
+        repo: inner.settings.repo.clone().unwrap_or_else(|| DEFAULT_REPO.into()),
         recovered: None,
     }
 }
@@ -147,8 +166,12 @@ fn open_store(inner: &mut Inner, folder: &Path) -> Result<Option<String>> {
     if inner.running {
         return Err(Error::new("Game đang mở. Hãy thoát game rồi làm lại."));
     }
+    if inner.job {
+        return Err(Error::new("App đang tải hoặc đồng bộ. Hãy chờ xong, hoặc bấm Dừng ở Nhật ký."));
+    }
     let (store, recovered) = Store::open(Instance::open(folder)?)?;
     package::clear_work(&store.inst);
+    inner.gamma = gamma::state_name(&store.inst);
     inner.conflicts = None;
     inner.package = None;
     inner.store = Some(store);
@@ -227,15 +250,20 @@ async fn choose_archives(app: AppHandle) -> Result<Vec<PathBuf>> {
 async fn refresh(app: AppHandle) -> Result<Snapshot> {
     work(app, |_, state| {
         let mut inner = state.lock();
-        let mut recovered = None;
+        let (mut recovered, mut gamma) = (None, None);
         let running = inner.running;
         if let Some(store) = inner.store.as_mut() {
             if !running {
                 recovered = store.settle()?;
             }
             if store.reload()? || recovered.is_some() {
-                inner.conflicts = None;
+                // The G.A.M.M.A. Launcher may have run in between.
+                gamma = Some(gamma::state_name(&store.inst));
             }
+        }
+        if let Some(gamma) = gamma {
+            inner.conflicts = None;
+            inner.gamma = gamma;
         }
         Ok(Snapshot { recovered, ..snapshot(&inner) })
     })
@@ -262,13 +290,27 @@ async fn rename(app: AppHandle, name: String, title: String) -> Result<Snapshot>
 async fn remove(app: AppHandle, names: Vec<String>) -> Result<Snapshot> {
     change(app, move |s| s.remove(&names)).await
 }
+/// Taking a change back or doing it again may also bring back another G.A.M.M.A.
+async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<()> + Send + 'static) -> Result<Snapshot> {
+    work(app, |_, state| {
+        let mut inner = state.lock();
+        inner.conflicts = None;
+        let store = inner.store_to_change()?;
+        job(store)?;
+        let gamma = gamma::state_name(&store.inst);
+        inner.gamma = gamma;
+        Ok(snapshot(&inner))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn undo(app: AppHandle) -> Result<Snapshot> {
-    change(app, |s| s.undo().map(|_| ())).await
+    step_back(app, |s| s.undo().map(|_| ())).await
 }
 #[tauri::command]
 async fn redo(app: AppHandle) -> Result<Snapshot> {
-    change(app, |s| s.redo().map(|_| ())).await
+    step_back(app, |s| s.redo().map(|_| ())).await
 }
 
 #[tauri::command]
@@ -578,8 +620,16 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             start, choose_folder, choose_archives, refresh, set_on, move_mods, add_group, rename, remove, undo, redo, check, conflicts,
             open_package, stop_package, close_package, pick_option, pick_part, picture, install,
-            play, set_play_options, show_folder, old_copies, delete_old_copies
+            play, set_play_options, show_folder, old_copies, delete_old_copies,
+            jobs::stop_job, jobs::set_repo, jobs::open_repo, jobs::scene, jobs::sync_people, jobs::sign_in, jobs::sync_push,
+            jobs::sync_plan, jobs::sync_take, jobs::gamma_check, jobs::gamma_plan, jobs::gamma_update
         ])
+        .on_window_event(|window, event| {
+            // The download window is part of the app and goes with it.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .run(tauri::generate_context!())
         .expect("the window opens");
 }

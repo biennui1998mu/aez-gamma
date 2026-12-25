@@ -57,6 +57,15 @@ pub fn reach(url: &str) -> Reach {
     }
 }
 
+/// The address of a site, asked of a name server that hides nothing.
+pub fn address_of(host: &str) -> Option<String> {
+    let mut command = curl();
+    quiet(&mut command).args(["-sS", "-m", "12", "-H", "accept: application/dns-json", "--"]).arg(format!("{NAMES}?name={host}&type=A"));
+    let answer: serde_json::Value = serde_json::from_slice(&command.output().ok()?.stdout).ok()?;
+    let found = answer["Answer"].as_array()?.iter().filter_map(|a| a["data"].as_str()).find(|a| a.parse::<std::net::Ipv4Addr>().is_ok())?;
+    Some(found.to_string())
+}
+
 /// Downloads to `to`, going on where an earlier try stopped.
 pub fn download(url: &str, to: &Path, job: &Job) -> Result<()> {
     let mut part = to.as_os_str().to_os_string();
@@ -75,7 +84,12 @@ pub fn download(url: &str, to: &Path, job: &Job) -> Result<()> {
         if out.ok && part.is_file() {
             return std::fs::rename(&part, to).explain("Không lưu được file vừa tải.");
         }
-        last = out.said;
+        // Without the table curl draws.
+        last = out.said.lines().filter(|l| l.starts_with("curl:")).collect::<Vec<_>>().join("\n");
+        // The server knows what it wants: asking again changes nothing.
+        if out.code == Some(22) && ["400", "401", "403", "404", "410"].iter().any(|code| last.contains(&format!("error: {code}"))) {
+            break;
+        }
         // 33 and 416: the server cannot go on from the middle, so start again.
         if out.code == Some(33) || last.contains("416") {
             let _ = std::fs::remove_file(&part);

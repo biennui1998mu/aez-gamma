@@ -29,6 +29,23 @@ export function groupsOf(lines: Line[]): { head: Line | null; mods: Line[] }[] {
   return groups[0]!.mods.length ? groups : groups.slice(1);
 }
 
+/** One upright mark of the strip. */
+export interface Mark {
+  look: "bad" | "mine" | "on" | "off";
+  line?: Line;
+}
+
+export function marksOf(lines: Line[], trouble: ReadonlySet<string>): Mark[][] {
+  const look = (line: Line) => (trouble.has(line.name) ? "bad" : !line.on ? "off" : isMine(line) ? "mine" : "on");
+  return groupsOf(lines).map((g) => g.mods.map((line) => ({ look: look(line), line }) as Mark));
+}
+
+/** The same for a list from the shared repository, which comes as letters. */
+export function marksOfText(text: string): Mark[][] {
+  const looks: Record<string, Mark["look"]> = { m: "mine", g: "on", ".": "off" };
+  return text.split("|").map((group) => [...group].map((letter) => ({ look: looks[letter] ?? "off" })));
+}
+
 export function rowsOf(lines: Line[], closed: ReadonlySet<string>, search: string, show: Show, trouble: ReadonlySet<string>): Row[] {
   const words = plain(search).split(/\s+/).filter(Boolean);
   const narrowed = words.length > 0 || show !== "all";
