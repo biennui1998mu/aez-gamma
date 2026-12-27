@@ -123,7 +123,7 @@ export function GoneDialog(props: { names: string[]; others: string[]; onClose: 
         <ul className="plain">{props.names.map((name) => <li key={name}>{bare(name)}</li>)}</ul>
       </>}
       {props.others.length > 0 && <>
-        <p>Các thứ này do máy khác của bạn đẩy lên. Đẩy từ máy này thì chúng bị thay.</p>
+        <p>Các thứ này do máy khác của bạn đẩy lên, hoặc máy này không còn. Đẩy lên bây giờ thì chúng bị thay hoặc bị xóa khỏi thư mục của bạn.</p>
         <ul className="plain">{props.others.map((name) => <li key={name}>{name}</li>)}</ul>
       </>}
       <p className="notice">Đang ở máy mới? Bấm Thôi, rồi Lấy list của chính bạn trước.</p>

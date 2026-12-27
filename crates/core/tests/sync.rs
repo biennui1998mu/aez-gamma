@@ -600,6 +600,10 @@ fn another_pc_asks_before_it_replaces_saves_and_settings() {
     b.take_with(&me(), ALL).unwrap();
     let pushed = b.push_with(ALL).unwrap();
     assert_eq!((pushed.others.len(), pushed.saves), (0, 2));
+    // The game was installed again: what this PC sent itself may now be the only copy.
+    fs::remove_dir_all(b.game("appdata/savedgames")).unwrap();
+    save(&b, "fresh start.scop", "fresh", 1_900_000_000);
+    assert_eq!(b.push_with(ALL).unwrap().others.len(), 2);
     // And with a yes they are replaced.
     let mut c = Pc::new(server.0.path(), clean, &[(&settings, b"as installed")]);
     save(&c, "c.scop", "c", 1_800_000_000);

@@ -203,7 +203,7 @@ pub struct Pushed {
     /// Mods in the player's folder that are not on this PC. When there are any, nothing was sent:
     /// the player has to say first that they may go.
     pub gone: Vec<String>,
-    /// The same for settings and saves that another PC sent, in words.
+    /// The same for settings and saves that another PC sent or that are gone here, in words.
     pub others: Vec<String>,
     pub xrrazom: Option<String>,
     pub mcm: bool,
@@ -528,10 +528,16 @@ impl Sync {
                     // A new PC, or a friend's: its list must not wipe out what only is up there.
                     let gone: Vec<String> = old.own.iter().filter(|n| !mine.iter().any(|m| key(m) == key(n)) && !self.inst.mod_dir(n).is_dir()).cloned().collect();
                     let stays: HashSet<&str> = tree.iter().map(|f| f.sha.as_str()).collect();
-                    let others: Vec<String> = old_tree.iter().filter(|f| !stays.contains(f.sha.as_str()) && !seen.ours(&person.login, &f.sha)).filter_map(|f| {
+                    let here: HashSet<String> = extras::saves(&self.inst).iter().map(|s| key(&s.saved.name)).collect();
+                    let others: Vec<String> = old_tree.iter().filter(|f| !stays.contains(f.sha.as_str())).filter_map(|f| {
                         let rel = f.path.strip_prefix(&format!("{me}/"))?;
-                        let save = rel.strip_prefix("save/").and_then(extras::save_part).filter(|(_, kind)| kind == "scop");
-                        if is_mcm(rel) { Some("Cài đặt MCM".to_string()) } else { save.map(|(name, _)| format!("Save {name}")) }
+                        let ours = seen.ours(&person.login, &f.sha);
+                        if is_mcm(rel) {
+                            return (!ours).then(|| "Cài đặt MCM".to_string());
+                        }
+                        let (name, _) = rel.strip_prefix("save/").and_then(extras::save_part).filter(|(_, kind)| kind == "scop")?;
+                        // Sent from here once, but gone here since: what is up there may be the last.
+                        (!ours || !here.contains(&key(name))).then(|| format!("Save {name}"))
                     }).collect();
                     if !gone.is_empty() || !others.is_empty() {
                         job.say("Trên GitHub đang có thứ mà máy này không có, chưa đẩy gì.");
@@ -624,9 +630,10 @@ impl Sync {
             let commit = change.commit(tip.as_deref(), std::slice::from_ref(&me), &put, &message, job)?;
             if change.push(&commit, job)? {
                 drop(change);
-                self.repo.look(job)?;
-                job.log(Tone::Good, format!("Đã đẩy lên main, thư mục {me}."));
                 seen.sent(&ours);
+                // It is up there; not seeing it right now changes nothing about that.
+                let _ = self.repo.look(job);
+                job.log(Tone::Good, format!("Đã đẩy lên main, thư mục {me}."));
                 return Ok(result(&list, mcm, sent, false, Default::default(), &notes));
             }
             job.say("Có người vừa đẩy lên trước, làm lại trên bản mới nhất.");
@@ -869,7 +876,7 @@ impl Sync {
                 moves.push(Move { from: format!(".aez/ready/{id}/{}", wish.name), to: format!("mods/{}", wish.name) });
             }
             if along.saves {
-                self.add_saves(plan, &game_ready, &mut added).explain("Không chép được save vào game. Hãy lấy list lại.")?;
+                self.add_saves(plan, &mut added).explain("Không chép được save vào game. Hãy lấy list lại.")?;
             }
             let label = if programs.is_some() { RAZOM_LABEL } else { "Lấy list của" };
             job.step("Lắp vào GAMMA", 0, 0);
@@ -897,12 +904,13 @@ impl Sync {
 
     /// Adds the other side's saves. They are no part of the change: the game may write into one of
     /// them, and taking the list back must not take away what was played since.
-    fn add_saves(&self, plan: &Plan, ready: &Path, added: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    fn add_saves(&self, plan: &Plan, added: &mut Vec<PathBuf>) -> std::io::Result<()> {
         let dir = extras::saves_dir(&self.inst);
         fs::create_dir_all(&dir)?;
-        fs::create_dir_all(ready)?;
         for (i, (name, sha, _, time)) in plan.saves.iter().enumerate() {
-            let (made, to) = (ready.join(format!("save-{i}")), dir.join(name));
+            // Beside its place, which may be on another drive, under a name the game does not list.
+            let (made, to) = (dir.join(format!("aez-{i}.part")), dir.join(name));
+            added.push(made.clone());
             fs::copy(self.blobs().join(sha), &made)?;
             // The game sorts its list by time.
             if let Some(time) = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(*time)) {
