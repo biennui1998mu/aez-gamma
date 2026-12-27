@@ -21,9 +21,13 @@ Bổ sung 26/12/2026:
 
 > lấy github để làm db, up mod lên đấy, link repo: https://github.com/biennui1998mu/gamma-mods … App sẽ kéo list mod về để mấy thằng không cần phải tự down nữa, up cả sắp xếp nữa, sẽ có nút đồng bộ lên github, ấn thì commit + push thẳng lên main, nhưng sẽ lưu riêng folder mà người push, hơi nặng nhưng chịu khó. Làm lại giao diện cho đẹp tý, gammar mà có update thì cũng sẽ báo rồi update ở đấy, có zone hiển thị cli update, download thì tốt, khi update thì phải mở vpn, nếu bạn bypass qua cái đấy được thi tốt, không thì để mọi người mở vpn bình thường cũng được.
 
+Bổ sung 27/12/2026:
+
+> hỗ trợ File chạy (.exe) của xrRazom, save và cài đặt MCM được đồng bộ
+
 ## Phạm vi
 
-**Có:** cài mới từ đầu; nhận bản cài có sẵn; một nút Chơi; danh sách mod (bật/tắt, kéo sắp xếp, nhóm, tìm, hoàn tác); kéo thả file zip/7z/rar để cài, có FOMOD; cập nhật GAMMA; kiểm và sửa mod thiếu/hỏng; đồng bộ list và file mod tự thêm qua repo GitHub của nhóm; kiểm co-op; bộ cài `.exe`.
+**Có:** cài mới từ đầu; nhận bản cài có sẵn; một nút Chơi; danh sách mod (bật/tắt, kéo sắp xếp, nhóm, tìm, hoàn tác); kéo thả file zip/7z/rar để cài, có FOMOD; cập nhật GAMMA; kiểm và sửa mod thiếu/hỏng; đồng bộ list, file mod tự thêm, bản xrRazom, save và cài đặt MCM qua repo GitHub của nhóm; kiểm co-op; bộ cài `.exe`.
 
 **Không:** vượt captcha hay chống bot của ModDB; phân phát lại file mod có sẵn trong G.A.M.M.A.; tài khoản, máy chủ riêng; game khác; Linux.
 
@@ -41,6 +45,7 @@ Bổ sung 26/12/2026:
 10. Bấm Đồng bộ lên GitHub: mod tự thêm đang bật và thứ tự lên `main`, chỉ trong thư mục của người bấm. Dừng giữa chừng thì list cũ của người đó vẫn lấy được, lần sau đẩy tiếp phần còn lại.
 11. Bấm Lấy list của một người: xem trước sẽ thêm, đổi, tắt gì; xong thì danh sách giống máy người đó; hoàn tác được.
 12. GAMMA có bản mới thì app báo ở màn Chơi, cập nhật tại chỗ, thấy được lệnh và tiến độ, có nút Dừng.
+13. Đẩy và lấy list kèm xrRazom, cài đặt MCM, save; mỗi phần bật tắt riêng. Lấy xong thì `bin/` giống máy người đẩy từng byte, MCM giống máy người đẩy, save của người lấy còn nguyên. Hoàn tác trả lại exe và MCM cũ.
 
 ## Câu hỏi còn mở
 

@@ -38,14 +38,20 @@
 
 ## Đồng bộ qua GitHub
 
-- Repo: `nguoi-choi/<tên GitHub>/{list.json, files.txt, modlist.txt, mods/<mod>/...}`. Đang đẩy dở thì file nằm ở `dang-tai/<mã>`, xong mới thay cả thư mục trong một commit, nên list cũ luôn lấy được.
+- Repo: `nguoi-choi/<tên GitHub>/{list.json, files.txt, modlist.txt, mcm.ltx, save/, mods/<mod>/...}`. Đang đẩy dở thì file nằm ở `dang-tai/<mã>`, xong mới thay cả thư mục trong một commit, nên list cũ luôn lấy được.
 - GitHub giới hạn: file dưới 100 MB, mỗi lần push dưới 2 GB (app chia 700 MB), nên giữ repo dưới 10 GB. Lịch sử giữ mọi bản cũ, nên repo chỉ to thêm.
 - Đăng nhập bằng Git Credential Manager (trình duyệt). App không giữ mật khẩu hay token.
 - Commit ghi địa chỉ `noreply` của GitHub, không ghi email thật. `meta.ini` được bỏ đường dẫn máy trước khi đẩy.
 - Mod tự thêm đang bật của anh Sơn: 35 mod, khoảng 13,8 GB.
-- **Không bao giờ đẩy, cũng không nhận:** `appdata/` (save, cài đặt, ảnh chụp), `bin/`, `axr_options.ltx` (MCM), `user.ltx`, file save, chương trình, thư mục bắt đầu bằng dấu chấm. Repo đang công khai và lịch sử không xóa được, nên thêm loại file mới vào danh sách đẩy thì phải diễn tập với một repo riêng trước (`repo` trong `settings.json`) và đọc `files.txt`.
+- **Trong `mods/` không bao giờ đẩy, cũng không nhận:** `appdata/` (save, cài đặt, ảnh chụp), `bin/`, `axr_options.ltx` (MCM), `user.ltx`, file save, chương trình, thư mục bắt đầu bằng dấu chấm. Repo đang công khai và lịch sử không xóa được, nên thêm loại file mới vào danh sách đẩy thì phải diễn tập với một repo riêng trước (`repo` trong `settings.json`) và đọc `files.txt`.
 - Máy không có mod đang nằm trên GitHub của cùng tài khoản thì app hỏi trước khi bỏ chúng (máy mới cài lại, máy bạn).
 - Người lấy list: mod của mình không có trong list thì tắt, không xóa.
+- **Phần đi kèm (từ 0.3.0)**, mỗi phần một công tắc lúc đẩy và lúc lấy:
+  - **xrRazom:** `list.json` chỉ ghi tên bản phát hành, mã sha256 và số Steam. Máy lấy list tải `*-Slim.zip` từ `Riabkov/xray-monolith-xrRazom`, sha256 phải khớp cả với trang tác giả lẫn list, rồi chỉ thay file khác trong thư mục game. Nhận ra bản đang cài bằng cách đọc bảng mục lục ở cuối file zip trên GitHub (400 KB, không tải cả file) và so CRC32 của mọi `.exe`, `.dll` trong `bin/`. Bản tự build thì app nói ra và không ghi.
+  - **MCM:** file `axr_options.ltx` mà game đang đọc thật (overwrite trước, rồi mod thắng). Lúc lấy thì thay đúng file sẽ thắng theo list mới. Hoàn tác được.
+  - **Save:** 5 save mới nhất (`.scop`, kèm `.scoc` và `.dds`). Chỉ thêm, không bao giờ đè; trùng tên thì thêm ` - <người đẩy>`. Save nằm ngoài phần hoàn tác, vì game có thể đã ghi tiếp vào đó.
+  - File `.scoc` có chứa Steam ID của người chơi. Repo công khai thì ai cũng đọc được, nên hộp thoại phải nói rõ.
+- App 0.2.0 vẫn lấy được list có phần đi kèm: nó bỏ qua phần không biết.
 
 ## Kết quả giai đoạn 0 (26/12/2026)
 

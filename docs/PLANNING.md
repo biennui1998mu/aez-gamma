@@ -56,7 +56,8 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 - **Nạp mod:** thử `usvfs` trực tiếp ở chặng 0. Không ổn thì gọi `ModOrganizer.exe` chạy ngầm. Không chép mod vào thư mục game.
 - **Giấy phép:** `usvfs` là GPL-3.0 nên app theo GPL-3.0.
 - **Đồng bộ chứa cả file của mod tự thêm** (anh Sơn quyết 26/12/2026, thay quyết định cũ "chỉ chứa danh sách"). Mod có sẵn trong GAMMA thì chỉ ghi tên, ai cũng có sẵn.
-- **Không đưa chương trình (`.exe`, `.dll`, `.bat`...) qua đồng bộ,** cả khi đẩy lẫn khi lấy: ai ghi được vào repo thì không được chạy mã trên máy người khác. Hệ quả: exe xrRazom vẫn phải cài tay.
+- **Không đưa chương trình (`.exe`, `.dll`, `.bat`...) qua đồng bộ,** cả khi đẩy lẫn khi lấy: ai ghi được vào repo thì không được chạy mã trên máy người khác. Exe của xrRazom đồng bộ bằng **tên bản** (27/12/2026): app của người lấy tải đúng bản đó từ trang của tác giả và kiểm mã, không lấy file chạy từ repo.
+- **Save chỉ được thêm vào, không đè và không nằm trong hoàn tác** (27/12/2026): lấy list của người khác không được làm mất tiến độ chơi của ai.
 - **File để nguyên, không nén thành gói:** đổi một mod thì chỉ gửi phần đổi, xem được trên GitHub. Không dùng Git LFS vì hạn mức băng thông miễn phí nhỏ hơn một lần tải của nhóm.
 - **Thử nghiệm trên bản sao.** `G:\Anomaly` và `G:\GAMMA` chỉ đọc cho tới khi anh Sơn cho phép app ghi.
 

@@ -22,7 +22,7 @@ export function PushDialog(props: { repo: string; before: Extras | null; first: 
       actions={<><button onClick={props.onClose}>Thôi</button><button className="main" onClick={() => props.onPush(along)}>Đẩy lên</button></>}>
       <p>App đẩy thứ tự mod và file của các mod tự thêm đang bật lên repo {props.repo}, trong thư mục riêng của bạn. Mod có sẵn trong GAMMA không đẩy lên.</p>
       <Along value={along} onChange={setAlong} words={{
-        xrrazom: "Ghi lại bản đang dùng. Máy khác tự tải bản đó từ trang của tác giả.",
+        xrrazom: "Máy khác tự tải đúng bản này từ trang của tác giả.",
         mcm: "Mọi lựa chọn trong menu cài đặt của các mod.",
         saves: "5 save mới nhất. File save có ghi Steam ID của bạn.",
       }} />
@@ -52,7 +52,7 @@ export function TakeDialog(props: { preview: TakePreview; before: Extras | null;
           {p.order && <p className="names-plain">Sắp lại thứ tự</p>}
         </div>
         <Along value={along} onChange={setAlong} words={{
-          xrrazom: p.xrrazom ? (p.xrrazom.files ? `Lên bản ${p.xrrazom.version}, thay ${p.xrrazom.files} file trong thư mục game. File lấy từ trang của tác giả.` : `Dùng chung mã game trên Steam với ${p.by} để mời được nhau.`) : undefined,
+          xrrazom: p.xrrazom ? (p.xrrazom.files ? `Dùng bản ${p.xrrazom.version}, thay ${p.xrrazom.files} file trong thư mục game. File lấy từ trang của tác giả.` : `Dùng chung mã game trên Steam với ${p.by} để mời được nhau.`) : undefined,
           mcm: p.mcm ? `Thay cài đặt của bạn bằng của ${p.by}. Hoàn tác được.` : undefined,
           saves: p.saves.length ? `Thêm ${p.saves.length} save: ${p.saves.join(", ")}. Save của bạn không bị đè, và hoàn tác list cũng không xóa save.` : undefined,
         }} />
