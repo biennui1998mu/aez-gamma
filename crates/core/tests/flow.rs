@@ -19,13 +19,24 @@ fn seven_zip() -> PathBuf {
         .iter().map(PathBuf::from).find(|p| p.exists()).expect("these tests need 7-Zip")
 }
 
+/// While a program is ending Windows does not say where it lies, so a Mod Organizer of one test
+/// would count for all others: a test that starts one runs alone.
+static TURN: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 struct World {
     tmp: tempfile::TempDir,
     store: Store,
+    _turn: Box<dyn std::any::Any>,
 }
 
 impl World {
     fn new() -> Self {
+        Self::with(Box::new(TURN.read().unwrap_or_else(|e| e.into_inner())))
+    }
+    fn alone() -> Self {
+        Self::with(Box::new(TURN.write().unwrap_or_else(|e| e.into_inner())))
+    }
+    fn with(turn: Box<dyn std::any::Any>) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("GAMMA");
         fs::create_dir_all(tmp.path().join("Anomaly/bin")).unwrap();
@@ -43,7 +54,7 @@ impl World {
             fs::copy(seven_zip().with_file_name(file), tools.join(file)).unwrap();
         }
         let (store, _) = Store::open(Instance::open(&root).unwrap()).unwrap();
-        Self { tmp, store }
+        Self { tmp, store, _turn: turn }
     }
     fn root(&self) -> PathBuf {
         self.store.inst.root.clone()
@@ -317,7 +328,7 @@ fn hold(path: &Path, share: u32) -> fs::File {
 #[test]
 fn a_cut_off_change_is_settled_before_the_next_one() {
     for renamed in [false, true] {
-        let mut w = World::new();
+        let mut w = World::alone();
         let root = w.root();
         if renamed {
             w.store.rename("Extra", "Better").unwrap();
