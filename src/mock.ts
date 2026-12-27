@@ -148,7 +148,7 @@ export function mock(): Api {
     push: async (dropGone, chosen) => {
       along = chosen;
       await play("Đẩy mod lên GitHub", [["command", "git push origin main"], ["output", "To https://github.com/biennui1998mu/gamma-mods.git"], ["good", "Đã đồng bộ lên GitHub."]]);
-      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false, gone: !dropGone && query.has("gone") ? ["Better Snow", "Jaku's Grass"] : [], xrrazom: "1.6", mcm: true, saves: 2, notes: query.has("ownexe") ? ["File chạy của xrRazom trên máy này không giống bản phát hành nào của tác giả, nên không ghi vào list."] : [] };
+      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false, gone: !dropGone && query.has("gone") ? ["Better Snow", "Jaku's Grass"] : [], others: !dropGone && query.has("others") ? ["Cài đặt MCM", "Save player - autosave"] : [], xrrazom: "1.6", mcm: true, saves: 2, notes: query.has("ownexe") ? ["File chạy của xrRazom trên máy này không giống bản phát hành nào của tác giả, nên không ghi vào list."] : [] };
     },
     planList: async (by) => {
       await play("Đọc file mod", [["output", `Đọc list của ${by}`]]);
@@ -156,12 +156,12 @@ export function mock(): Api {
         by, time: now - 400, newMods: ["Better Snow", "497- Upgrade Tooltips - verdatim"], changedMods: ["Mods of Mod Patch"], off: lines.slice(2, 14).map((l) => l.name), on: [], order: true,
         downloadFiles: 812, downloadBytes: 1_930_000_000, missing: ["498- Smart Melee Targeting - Jack_Harris"], differs: ["12- Weapon Patch - Grok"], tooBig: [],
         gammaHere: gamma, gammaThere: "17/12/2026 (91ad391)",
-        xrrazom: query.has("noauthor") ? null : { version: "1.6", files: 38, bytes: 227_210_273 }, mcm: true, saves: ["mr bean - autosave", `player - autosave - ${by}`], savesBytes: 3_500_000,
+        xrrazom: query.has("noauthor") ? null : { version: "1.6", old: "1.5-dev.60a226129d", files: 38, bytes: 227_210_273 }, mcm: true, saves: ["mr bean - autosave", `player - autosave - ${by}`], savesBytes: 3_500_000,
         notes: query.has("noauthor") ? ["Chưa lấy được xrRazom: Không tải được trang. Kiểm tra mạng rồi thử lại."] : [], nothing: query.has("same"),
       };
     },
     takeList: async (chosen) => {
-      take = chosen; await play("Tải mod của anh em", [["command", "git fetch origin (212 file)"], ["good", "Đã lắp xong list."]]); return change("Lấy list của an-em-hai", (l) => l); },
+      take = chosen; await play("Tải mod của anh em", [["command", "git fetch origin (212 file)"], ["good", "Đã lắp xong list."]]); return { snapshot: await change("Lấy list của an-em-hai", (l) => l), undoable: true }; },
     gammaCheck: () => wait(!query.has("uptodate") && gamma.startsWith("12"), 300),
     planGamma: async () => {
       await play("Đọc bản mới", [["command", "git fetch origin main"]]);

@@ -51,6 +51,10 @@
   - **MCM:** file `axr_options.ltx` mà game đang đọc thật (overwrite trước, rồi mod thắng). Lúc lấy thì thay đúng file sẽ thắng theo list mới. Hoàn tác được.
   - **Save:** 5 save mới nhất (`.scop`, kèm `.scoc` và `.dds`). Chỉ thêm, không bao giờ đè; trùng tên thì thêm ` - <người đẩy>`. Save nằm ngoài phần hoàn tác, vì game có thể đã ghi tiếp vào đó.
   - File `.scoc` có chứa Steam ID của người chơi. Repo công khai thì ai cũng đọc được, nên hộp thoại phải nói rõ.
+  - App ghi ở `.aez/sync/seen.txt` máy này đã đẩy và đã lấy những save, MCM nào. Nhờ đó máy thứ hai hỏi trước khi thay thứ máy kia đẩy, và save của bạn bè lấy về không bị đẩy lại như của mình.
+  - Mã Steam ghi vào list là mã game chạy thật (công tắc Spacewar trước, rồi mới tới `steam_appid.txt`).
+- **Giới hạn của "không chạy mã người khác":** đúng với chương trình Windows. File `.script` (Lua) trong mod vẫn chạy trong game như mọi mod, nên chỉ mời vào repo người mình tin.
+- Hoàn tác dừng lại, không đổi gì, nếu thiếu một file nó cần (ví dụ phần mềm diệt virus đã cách ly một exe). App nói tên file thiếu.
 - App 0.2.0 vẫn lấy được list có phần đi kèm: nó bỏ qua phần không biết.
 
 ## Kết quả giai đoạn 0 (26/12/2026)
@@ -72,7 +76,7 @@
 - Mọi thao tác ghi bắt đầu bằng `Store::prepare()`: trả lại việc bị tắt giữa chừng trước, rồi mới tính toán. Tính trước rồi mới trả lại sẽ ghi ra danh sách sai.
 - Nhật ký **đọc không được** khác với **không có**. File bị khóa thì chờ rồi báo lỗi, không mở tiếp như máy mới.
 - Git giao việc tải và đăng nhập cho chương trình con; dừng thì phải dừng cả nhóm (Job Object trong `job.rs`), nếu không nút Dừng treo tới khi chương trình con tự thoát.
-- Test `a_mod_without_files_can_be_mended` thỉnh thoảng báo "Mod Organizer đang mở" khi chạy song song với test mở `ModOrganizer.exe` giả: chương trình đang tắt thì Windows không cho biết đường dẫn, app coi là của mình. Chạy lại là qua.
+- Vài test cài mod trong `flow.rs` (`a_mod_without_files_can_be_mended`, `understands_how_authors_pack`) thỉnh thoảng báo "Mod Organizer đang mở" khi chạy song song với test mở `ModOrganizer.exe` giả: chương trình đang tắt thì Windows không cho biết đường dẫn, app coi là của mình. Chạy lại là qua.
 - File đang bị trình diệt virus đọc thì Windows báo mã 32, không phải "từ chối"; đổi tên phải chờ cả hai loại.
 - Đưa lại không được thì **không xóa** `.aez\ready`: trong đó có thể đang là thư mục mod của người chơi.
 - Không ghi được nhật ký ở bước cuối thì trả mọi thứ về cũ, để chữ "chưa làm được" luôn đúng.

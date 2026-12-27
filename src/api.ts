@@ -38,7 +38,7 @@ export interface Api {
   signIn(): Promise<void>;
   push(dropGone: boolean, along: Extras): Promise<Pushed>;
   planList(name: string): Promise<TakePreview>;
-  takeList(along: Extras): Promise<Snapshot>;
+  takeList(along: Extras): Promise<{ snapshot: Snapshot; undoable: boolean }>;
   gammaCheck(): Promise<boolean>;
   planGamma(): Promise<GammaUpdate>;
   updateGamma(): Promise<{ snapshot: Snapshot; left: Left[] }>;

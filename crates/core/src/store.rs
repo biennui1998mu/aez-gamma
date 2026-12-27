@@ -362,6 +362,11 @@ impl Store {
         })
     }
 
+    /// The number of the change that undo would take back.
+    pub fn last_change(&self) -> Option<u64> {
+        self.journal.last_change()
+    }
+
     /// Puts prepared files in and makes the list the one asked for. Lines nobody asked for keep
     /// their neighbours and are switched off.
     pub fn take_over(&mut self, id: u64, label: String, moves: Vec<Move>, wishes: &[Wish]) -> Result<()> {

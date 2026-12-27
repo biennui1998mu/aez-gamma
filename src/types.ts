@@ -130,6 +130,8 @@ export interface Pushed {
   same: boolean;
   /** Up there but not on this PC. Then nothing was sent and the player is asked. */
   gone: string[];
+  /** Settings and saves up there that another PC sent. The player is asked too. */
+  others: string[];
   xrrazom: string | null;
   mcm: boolean;
   saves: number;
@@ -151,7 +153,7 @@ export interface TakePreview {
   gammaHere: string;
   gammaThere: string;
   /** Null when the same release is here already. */
-  xrrazom: { version: string; files: number; bytes: number } | null;
+  xrrazom: { version: string; old: string | null; files: number; bytes: number } | null;
   mcm: boolean;
   /** Names the new saves will get. */
   saves: string[];

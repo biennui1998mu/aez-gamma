@@ -175,6 +175,9 @@ impl Journal {
         self.saved.pending.is_none()
     }
 
+    pub fn last_change(&self) -> Option<u64> {
+        self.saved.done.last().map(|c| c.id)
+    }
     pub fn undo_label(&self) -> Option<&str> {
         self.saved.done.last().map(|c| c.label.as_str())
     }

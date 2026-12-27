@@ -29,6 +29,8 @@ struct Pc {
     server: PathBuf,
     /// Where releases of xrRazom are. By default nobody answers there.
     shop: String,
+    /// The number the app starts the game under.
+    steam: Option<String>,
 }
 
 impl Pc {
@@ -46,13 +48,13 @@ impl Pc {
             put(root.join("mods").join(path), bytes);
         }
         let (store, _) = Store::open(Instance::open(&root).unwrap()).unwrap();
-        Self { _tmp: tmp, store, server: server.to_path_buf(), shop: "http://127.0.0.1:9".into() }
+        Self { _tmp: tmp, store, server: server.to_path_buf(), shop: "http://127.0.0.1:9".into(), steam: None }
     }
     fn job<T>(&mut self, f: impl FnOnce(&mut Store, &mut Sync, &Job) -> Result<T>) -> Result<T> {
         let log = std::sync::Mutex::new(Vec::new());
         let stop = AtomicBool::new(false);
         let send = |e: Event| if let Event::Log { text, .. } = e { log.lock().unwrap().push(text) };
-        let mut sync = Sync::open(&self.store.inst, &self.server.to_string_lossy()).unwrap().shop_at(&self.shop);
+        let mut sync = Sync::open(&self.store.inst, &self.server.to_string_lossy()).unwrap().shop_at(&self.shop).steam(self.steam.clone());
         let result = f(&mut self.store, &mut sync, &Job::new(&stop, &send));
         if result.is_err() {
             eprintln!("{}", log.lock().unwrap().join("\n"));
@@ -347,8 +349,11 @@ fn saves_are_added_and_never_replace_one() {
     let mut fresh = Pc::new(server.0.path(), MINE, MINE_MODS);
     assert_eq!(fresh.push_with(ALL).unwrap().saves, 5);
     assert_eq!(server.files().iter().filter(|f| f.contains("/save/")).count(), 6);
-    // Without the wish for saves they leave the folder.
-    assert_eq!(fresh.push().unwrap().saves, 0);
+    // Without the wish for saves they leave the folder, when the PC that sent them says so.
+    assert_eq!(fresh.push().unwrap().others.len(), 5);
+    assert_eq!(server.files().iter().filter(|f| f.contains("/save/")).count(), 6);
+    let pushed = a.push().unwrap();
+    assert_eq!((pushed.saves, pushed.others.len()), (0, 0));
     assert!(!server.files().iter().any(|f| f.contains("/save/")));
 }
 
@@ -449,10 +454,22 @@ impl Shop {
 
 const NET: &str = "Anomaly/bin/GameNetworkingSockets.dll";
 const EXE: &str = "Anomaly/bin/AnomalyDX11.exe";
-const V1: &[(&str, &str)] = &[(EXE, "exe one"), (NET, "net"), ("Anomaly/bin/old.dll", "old"), ("Anomaly/bin/steam_appid.txt", "111"),
+const V1: &[(&str, &str)] = &[(EXE, "exe one"), (NET, "net"), ("Anomaly/bin/old.dll", "old"), ("Anomaly/bin/kept.dll", "kept"), ("Anomaly/bin/steam_appid.txt", "111"),
     ("Anomaly/gamedata/shaders/a.ps", "shader"), ("gamedata/scripts/mod.script", "part of a mod")];
 const V2: &[(&str, &str)] = &[(EXE, "exe two"), (NET, "net"), ("Anomaly/bin/steam_appid.txt", "111"),
     ("Anomaly/gamedata/shaders/a.ps", "shader"), ("Anomaly/gamedata/shaders/b.ps", "shader b"), ("gamedata/scripts/mod.script", "part of a mod")];
+
+/// What the launcher of G.A.M.M.A. keeps beside the mods. It lays one of the engine's files itself.
+fn gamma_data(pc: &Pc) {
+    let resources = pc.store.inst.installer_dir().join("resources");
+    for (name, file) in [("Stalker_GAMMA", "G.A.M.M.A/modpack_patches/bin/kept.dll"), ("gamma_large_files_v2", "x"), ("teivaz_anomaly_gunslinger", "x")] {
+        let dir = resources.join(name);
+        put(dir.join(file), "G.A.M.M.A.");
+        git(&dir, &["init", "-q", "-b", "main"]);
+        git(&dir, &["add", "."]);
+        git(&dir, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", "x"]);
+    }
+}
 
 /// Installs a release by hand, as players did so far.
 fn by_hand(pc: &Pc, files: &[(&str, &str)], app_id: &str) {
@@ -487,10 +504,12 @@ fn the_engine_comes_from_its_author() {
     let mut b = Pc::new(server.0.path(), clean, &[]);
     b.shop = shop.address.clone();
     by_hand(&b, V1, "111");
+    gamma_data(&b);
     put(b.game("bin/mine.dll"), "mine");
     put(b.game("appdata/shaders_cache/x"), "drawn");
     let preview = b.take(&me()).unwrap();
     assert_eq!(preview.xrrazom.as_ref().map(|r| (r.version.as_str(), r.files)), Some(("2", 2)));
+    assert_eq!(preview.xrrazom.unwrap().old.as_deref(), Some("1"));
     assert_eq!((shop.downloads(), text(b.game("bin/AnomalyDX11.exe")).unwrap()), (0, "exe one".into()));
     b.store.undo().unwrap();
 
@@ -504,8 +523,132 @@ fn the_engine_comes_from_its_author() {
     assert!(b.job(|store, sync, job| sync.plan(&Lines::of(store), &me(), job)).unwrap().preview.nothing);
     b.store.undo().unwrap();
     assert_eq!(now(&b), ["exe one", "old", "mine", "111", "shader", ""]);
+    assert_eq!(text(b.game("bin/kept.dll")).unwrap(), "kept");
     b.store.redo().unwrap();
     assert_eq!(now(&b), ["exe two", "", "mine", "480", "shader", "shader b"]);
+    assert_eq!(text(b.game("bin/kept.dll")).unwrap(), "kept");
+
+    // Without the data of G.A.M.M.A. nobody knows which files it needs, so none is taken away.
+    let mut c = Pc::new(server.0.path(), clean, &[]);
+    c.shop = shop.address.clone();
+    by_hand(&c, V1, "111");
+    c.take_with(&me(), ALL).unwrap();
+    assert_eq!(now(&c), ["exe two", "old", "", "480", "shader", "shader b"]);
+}
+
+/// The app can start the game under another number than the one in the file.
+#[test]
+fn the_steam_number_is_the_one_the_game_runs_under() {
+    let server = Server::new();
+    let shop = Shop::new(&[("v2", V2)]);
+    let clean = "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n";
+    let mut a = Pc::new(server.0.path(), clean, &[]);
+    a.shop = shop.address.clone();
+    a.steam = Some("480".into());
+    by_hand(&a, V2, "41700");
+    a.push_with(ALL).unwrap();
+    let look = |steam: Option<&str>, file: &str| {
+        let mut b = Pc::new(server.0.path(), clean, &[]);
+        b.shop = shop.address.clone();
+        b.steam = steam.map(str::to_string);
+        by_hand(&b, V2, file);
+        let preview = b.take_with(&me(), ALL).unwrap();
+        (preview.xrrazom.is_some(), preview.notes.len(), text(b.game("bin/steam_appid.txt")).unwrap())
+    };
+    assert_eq!(look(None, "480"), (false, 0, "480".into()));
+    assert_eq!(look(None, "41700"), (true, 0, "480".into()));
+    assert_eq!(look(Some("480"), "41700"), (false, 0, "41700".into()));
+    // Here the file changes nothing, so the player is told where to switch.
+    assert_eq!(look(Some("41700"), "41700"), (false, 1, "41700".into()));
+}
+
+#[test]
+fn a_release_nobody_answers_for_is_not_called_somebodys_own() {
+    let server = Server::new();
+    let shop = Shop::new(&[("v2", V2)]);
+    let mut a = Pc::new(server.0.path(), MINE, MINE_MODS);
+    a.shop = shop.address.clone();
+    by_hand(&a, V2, "480");
+    fs::remove_file(shop.tmp.path().join("xrRazom-v2-Slim.zip")).unwrap();
+    let pushed = a.push_with(ALL).unwrap();
+    assert!(pushed.xrrazom.is_none() && pushed.notes.len() == 1 && pushed.notes[0].starts_with("Chưa ghi được"), "{:?}", pushed.notes);
+}
+
+/// A second PC of the same player, or the first one after Windows was set up again.
+#[test]
+fn another_pc_asks_before_it_replaces_saves_and_settings() {
+    const FILE: &str = "gamedata/configs/axr_options.ltx";
+    let settings = format!("1- Guns - A/{FILE}");
+    let clean = "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n";
+    let server = Server::new();
+    let mut a = Pc::new(server.0.path(), clean, &[(&settings, b"chosen with care")]);
+    save(&a, "long.scop", "a hundred hours", 1_700_000_000);
+    assert!(a.push_with(ALL).unwrap().others.is_empty());
+    // What this PC sent itself may be replaced without a word.
+    save(&a, "long.scop", "a hundred and one", 1_700_000_100);
+    assert!(a.push_with(ALL).unwrap().others.is_empty());
+    let files = server.files();
+
+    let mut b = Pc::new(server.0.path(), clean, &[(&settings, b"as installed")]);
+    save(&b, "player - autosave.scop", "new", 1_800_000_000);
+    let pushed = b.push_with(ALL).unwrap();
+    assert_eq!((pushed.others, pushed.gone.len(), pushed.same), (vec!["Cài đặt MCM".to_string(), "Save long".into()], 0, false));
+    assert_eq!(server.files(), files);
+    // Nor does leaving them out take them away.
+    assert_eq!(b.push().unwrap().others.len(), 2);
+    // After taking the own list both PCs hold the same, and nothing is asked.
+    b.take_with(&me(), ALL).unwrap();
+    let pushed = b.push_with(ALL).unwrap();
+    assert_eq!((pushed.others.len(), pushed.saves), (0, 2));
+    // And with a yes they are replaced.
+    let mut c = Pc::new(server.0.path(), clean, &[(&settings, b"as installed")]);
+    save(&c, "c.scop", "c", 1_800_000_000);
+    assert_eq!(c.push_with(ALL).unwrap().others.len(), 3);
+    assert_eq!(c.job(|store, sync, job| sync.push(&Lines::of(store), true, ALL, job)).unwrap().saves, 1);
+    // Without a settings file here, the one up there stays.
+    let mut d = Pc::new(server.0.path(), clean, &[]);
+    let pushed = d.push_with(ALL).unwrap();
+    assert_eq!((pushed.others.len(), pushed.mcm, pushed.saves, pushed.same), (0, true, 1, true));
+}
+
+#[test]
+fn only_new_saves_leave_nothing_to_take_back() {
+    let clean = "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n";
+    let server = Server::new();
+    let mut a = Pc::new(server.0.path(), clean, &[]);
+    // The game's scripts write their part in lower case.
+    save(&a, "Test.scop", "test", 1_700_000_000);
+    save(&a, "test.scoc", "script", 1_700_000_000);
+    a.push_with(ALL).unwrap();
+    // A friend: other login, so the folder is renamed.
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["clone", "-q", "-b", "main", "-c", "core.autocrlf=false", &server.0.path().to_string_lossy(), "."]);
+    git(dir.path(), &["mv", &format!("nguoi-choi/{}", me()), "nguoi-choi/friend"]);
+    let list = dir.path().join("nguoi-choi/friend/list.json");
+    let mut json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&list).unwrap()).unwrap();
+    json["saves"][0]["time"] = u64::MAX.into();
+    fs::write(&list, json.to_string()).unwrap();
+    git(dir.path(), &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qam", "x"]);
+    git(dir.path(), &["push", "-q", "origin", "HEAD:main"]);
+
+    let mut b = Pc::new(server.0.path(), clean, &[]);
+    b.store.set_on(&["1- Guns - A".into()], false).unwrap();
+    b.store.set_on(&["1- Guns - A".into()], true).unwrap();
+    let was = b.store.last_change();
+    let undoable = b.job(|store, sync, job| {
+        let plan = sync.plan(&Lines::of(store), "friend", job)?;
+        sync.fetch(&plan, ALL, job)?;
+        sync.apply(store, &plan, ALL, job)
+    }).unwrap();
+    assert_eq!((undoable, b.store.last_change()), (false, was));
+    assert_eq!(b.saves(), pairs(&[("Test.scoc", "script"), ("Test.scop", "test")]));
+    // A friend's save is not passed on as one's own.
+    save(&b, "mine.scop", "mine", 1_600_000_000);
+    assert_eq!(b.push_with(ALL).unwrap().saves, 1);
+    assert_eq!(server.files().iter().filter(|f| f.contains("/save/") && !f.contains("friend")).count(), 1);
+    // Played on, it is.
+    save(&b, "Test.scop", "played on", 1_900_000_000);
+    assert_eq!(b.push_with(ALL).unwrap().saves, 2);
 }
 
 #[test]

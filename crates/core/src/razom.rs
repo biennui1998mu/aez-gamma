@@ -60,6 +60,8 @@ pub struct Change {
     put: Vec<Piece>,
     /// Files of the release that was here before, which the new one does not have.
     drop: Vec<String>,
+    /// The release that is here now, if it is one.
+    pub old: Option<String>,
     app_id: Option<String>,
 }
 
@@ -147,7 +149,11 @@ fn is_program(piece: &Piece) -> bool {
     path.starts_with("bin/") && (path.ends_with(".exe") || path.ends_with(".dll"))
 }
 
-fn app_id(game: &Path) -> Option<String> {
+/// The number in the file only counts when the app does not start the game under another one.
+fn app_id(game: &Path, steam: Option<&str>) -> Option<String> {
+    steam.map(str::to_string).or_else(|| app_id_in_file(game))
+}
+fn app_id_in_file(game: &Path) -> Option<String> {
     let text = fs::read_to_string(game.join(APP_ID)).ok()?.trim().to_string();
     good_app_id(&text).then_some(text)
 }
@@ -183,38 +189,38 @@ impl Shop {
         format!("{}/{}/{}", self.files, razom.tag, razom.file)
     }
 
-    /// What a release puts into the game folder.
-    fn pieces(&self, razom: &Razom) -> Result<Vec<Piece>> {
+    /// What a release puts into the game folder. `None`: packed in a way this app does not know.
+    fn pieces(&self, razom: &Razom) -> Result<Option<Vec<Piece>>> {
         let kept = self.dir.join(format!("{}.json", razom.sha256));
         if let Some(pieces) = fs::read(&kept).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
-            return Ok(pieces);
+            return Ok(Some(pieces));
         }
-        let odd = || Error::new(format!("Không đọc được danh sách file của xrRazom {}.", razom.version()));
         let tail = crate::web::end_of(&self.address(razom), razom.size, TABLE)?;
         let mut pieces = Vec::new();
-        for piece in table(&tail, razom.size).ok_or_else(odd)? {
+        let Some(all) = table(&tail, razom.size) else { return Ok(None) };
+        for piece in all {
             let Some(path) = piece.path.strip_prefix(GAME_PART).filter(|p| !p.is_empty() && !p.ends_with('/')) else { continue };
             let exact = safe_path(path).is_some_and(|p| p.to_string_lossy().replace('\\', "/") == path);
             let lower = path.to_lowercase();
             if !exact || !(lower.starts_with("bin/") || lower.starts_with("gamedata/") || lower.starts_with("db/")) {
-                return Err(odd());
+                return Ok(None);
             }
             pieces.push(Piece { path: path.to_string(), ..piece });
         }
         if !pieces.iter().any(is_program) {
-            return Err(odd());
+            return Ok(None);
         }
         let _ = fs::create_dir_all(&self.dir);
         let _ = fs::write(kept, serde_json::to_vec(&pieces).unwrap_or_default());
-        Ok(pieces)
+        Ok(Some(pieces))
     }
 
-    /// Which release this PC plays with.
-    pub fn here(&self, game: &Path, job: &Job) -> Result<Found> {
+    /// Which release this PC plays with. `steam` is the number the app starts the game under.
+    pub fn here(&self, game: &Path, steam: Option<&str>, job: &Job) -> Result<Found> {
         if !game.join(SIGN).is_file() {
             return Ok(Found::None);
         }
-        let with_id = |razom: Razom| Found::Release(Razom { app_id: app_id(game), ..razom });
+        let with_id = |razom: Razom| Found::Release(Razom { app_id: app_id(game, steam), ..razom });
         let (kept, state) = (self.dir.join("here.json"), state(game));
         let known: Option<(String, Razom)> = fs::read(&kept).ok().and_then(|b| serde_json::from_slice(&b).ok());
         if let Some((_, razom)) = known.filter(|(s, _)| *s == state) {
@@ -225,8 +231,8 @@ impl Shop {
         let releases: Vec<Release> = serde_json::from_str(&releases).explain("Trang của xrRazom trả lời không đọc được.")?;
         for razom in releases.iter().filter_map(Release::razom) {
             job.check()?;
-            // An old release packed another way is not the one here.
-            let Ok(pieces) = self.pieces(&razom) else { continue };
+            // An old release packed another way is not the one here. Without an answer nothing is said.
+            let Some(pieces) = self.pieces(&razom)? else { continue };
             let programs: Vec<&Piece> = pieces.iter().filter(|p| is_program(p)).collect();
             let sizes = programs.iter().all(|p| fs::metadata(game.join(&p.path)).is_ok_and(|m| m.len() == p.size));
             if sizes && programs.par_iter().all(|p| is_here(game, p)) {
@@ -238,38 +244,43 @@ impl Shop {
     }
 
     /// What it takes to have the release of a list here, or `None` when it is here. `laid` are the
-    /// files G.A.M.M.A. puts into the game folder itself, by path in lower case.
-    pub fn change(&self, wanted: &Razom, game: &Path, laid: impl FnOnce() -> HashSet<String>, job: &Job) -> Result<Option<Change>> {
+    /// files G.A.M.M.A. puts into the game folder itself, by path in lower case, if that is known.
+    pub fn change(&self, wanted: &Razom, game: &Path, steam: Option<&str>, laid: impl FnOnce() -> Option<HashSet<String>>, job: &Job) -> Result<Option<Change>> {
         let refuse = || Error::new("List ghi bản xrRazom không hợp lệ, nên app không tải.");
         if !plain_name(&wanted.tag) || !plain_name(&wanted.file) || wanted.app_id.as_deref().is_some_and(|id| !good_app_id(id)) {
             return Err(refuse());
         }
         job.step("Xem bản xrRazom", 0, 0);
-        let release = crate::web::get(&format!("{}/releases/tags/{}", self.api, wanted.tag), None)?;
+        let release = crate::web::get(&format!("{}/releases/tags/{}", self.api, wanted.tag), None).map_err(|e| {
+            if e.detail.contains("404") { Error::with(format!("tác giả đã gỡ bản {} khỏi trang của họ.", wanted.version()), e.detail) } else { e }
+        })?;
         let release: Release = serde_json::from_str(&release).explain("Trang của xrRazom trả lời không đọc được.")?;
         // The author's page has the last word on what the file is, not the list.
         let razom = release.razom().filter(|r| r.tag == wanted.tag && r.file == wanted.file && r.sha256 == wanted.sha256).ok_or_else(refuse)?;
         let razom = Razom { app_id: wanted.app_id.clone(), ..razom };
-        let pieces = self.pieces(&razom)?;
+        let pieces = self.pieces(&razom)?.ok_or_else(|| Error::new(format!("không đọc được danh sách file của bản {}.", razom.version())))?;
         let put: Vec<Piece> = pieces.par_iter().filter(|p| !p.path.eq_ignore_ascii_case(APP_ID) && !is_here(game, p)).cloned().collect();
 
-        let mut drop = Vec::new();
+        let (mut drop, mut old) = (Vec::new(), None);
         if !put.is_empty() {
-            if let Found::Release(old) = self.here(game, job)? {
-                let stays: HashSet<String> = pieces.iter().map(|p| p.path.to_lowercase()).collect();
-                let too_much: Vec<Piece> = self.pieces(&old)?.into_iter().filter(|p| !stays.contains(&p.path.to_lowercase()) && is_here(game, p)).collect();
+            if let Found::Release(was) = self.here(game, steam, job)? {
+                let stays: HashSet<String> = pieces.iter().map(|p| p.path.to_lowercase()).chain([APP_ID.to_string()]).collect();
+                old = Some(was.version().to_string());
+                let too_much: Vec<Piece> = self.pieces(&was)?.unwrap_or_default().into_iter().filter(|p| !stays.contains(&p.path.to_lowercase()) && is_here(game, p)).collect();
                 if !too_much.is_empty() {
-                    let laid = laid();
-                    drop.extend(too_much.into_iter().map(|p| p.path).filter(|p| !laid.contains(&p.to_lowercase())));
+                    // Not knowing which of them G.A.M.M.A. needs, all stay.
+                    if let Some(laid) = laid() {
+                        drop.extend(too_much.into_iter().map(|p| p.path).filter(|p| !laid.contains(&p.to_lowercase())));
+                    }
                 }
             }
         }
-        let app_id = wanted.app_id.clone().filter(|id| app_id(game).as_ref() != Some(id));
+        let app_id = wanted.app_id.clone().filter(|id| steam.is_none() && app_id_in_file(game).as_ref() != Some(id));
         if put.is_empty() && app_id.is_none() {
             return Ok(None);
         }
         let download = if put.is_empty() || self.kept(&razom).is_file() { 0 } else { razom.size };
-        Ok(Some(Change { files: put.len(), download, razom, put, drop, app_id }))
+        Ok(Some(Change { files: put.len(), download, razom, put, drop, old, app_id }))
     }
 
     fn kept(&self, razom: &Razom) -> PathBuf {

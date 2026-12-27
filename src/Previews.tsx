@@ -34,6 +34,7 @@ export function PushDialog(props: { repo: string; before: Extras | null; first: 
 export function TakeDialog(props: { preview: TakePreview; before: Extras | null; onClose: () => void; onTake: (along: Extras) => void }) {
   const p = props.preview;
   const [along, setAlong] = useState(props.before ?? EVERYTHING);
+  const undoable = p.newMods.length + p.changedMods.length + p.on.length + p.off.length > 0 || p.order || (along.xrrazom && !!p.xrrazom) || (along.mcm && p.mcm);
   const bytes = p.downloadBytes + (along.xrrazom && p.xrrazom ? p.xrrazom.bytes : 0) + (along.saves ? p.savesBytes : 0);
   const otherGamma = p.gammaHere !== p.gammaThere;
   return (
@@ -43,7 +44,7 @@ export function TakeDialog(props: { preview: TakePreview; before: Extras | null;
         : <><span className="quiet">{bytes ? `Tải ${size(bytes)}` : "Không phải tải gì"}</span>
           <button onClick={props.onClose}>Thôi</button><button className="main" onClick={() => props.onTake(along)}>Lấy list</button></>}>
       {p.nothing ? <p>List của bạn đã giống list này.</p> : <>
-        <p>Danh sách mod của bạn sẽ giống máy {p.by} lúc đẩy lên ({ago(p.time)}). Lấy xong vẫn hoàn tác được.</p>
+        <p>Danh sách mod của bạn sẽ giống máy {p.by} lúc đẩy lên ({ago(p.time)}).{undoable && " Lấy xong vẫn hoàn tác được."}</p>
         <div>
           <Names names={p.newMods}>Thêm {p.newMods.length} mod</Names>
           <Names names={p.changedMods}>Đổi file của {p.changedMods.length} mod</Names>
@@ -52,7 +53,7 @@ export function TakeDialog(props: { preview: TakePreview; before: Extras | null;
           {p.order && <p className="names-plain">Sắp lại thứ tự</p>}
         </div>
         <Along value={along} onChange={setAlong} words={{
-          xrrazom: p.xrrazom ? (p.xrrazom.files ? `Dùng bản ${p.xrrazom.version}, thay ${p.xrrazom.files} file trong thư mục game. File lấy từ trang của tác giả.` : `Dùng chung mã game trên Steam với ${p.by} để mời được nhau.`) : undefined,
+          xrrazom: p.xrrazom ? (p.xrrazom.files ? `${p.xrrazom.old && p.xrrazom.old !== p.xrrazom.version ? `Đổi từ bản ${p.xrrazom.old} sang ${p.xrrazom.version}` : `Dùng bản ${p.xrrazom.version}`}, thay ${p.xrrazom.files} file trong thư mục game. File lấy từ trang của tác giả.` : `Dùng chung mã game trên Steam với ${p.by} để mời được nhau.`) : undefined,
           mcm: p.mcm ? `Thay cài đặt của bạn bằng của ${p.by}. Hoàn tác được.` : undefined,
           saves: p.saves.length ? `Thêm ${p.saves.length} save: ${p.saves.join(", ")}. Save của bạn không bị đè, và hoàn tác list cũng không xóa save.` : undefined,
         }} />
@@ -113,12 +114,18 @@ export function LeftDialog(props: { left: Left[]; onClose: () => void }) {
 }
 
 /** The folder on GitHub holds mods this PC does not have. */
-export function GoneDialog(props: { names: string[]; onClose: () => void; onPush: () => void }) {
+export function GoneDialog(props: { names: string[]; others: string[]; onClose: () => void; onPush: () => void }) {
   return (
-    <Dialog title={`Bỏ ${props.names.length} mod khỏi GitHub?`} onClose={props.onClose}
-      actions={<><button onClick={props.onClose}>Thôi</button><button className="main" onClick={props.onPush}>Bỏ và đẩy lên</button></>}>
-      <p>Thư mục của bạn trên GitHub đang có các mod này, nhưng máy này không có. Đẩy lên bây giờ thì chúng mất khỏi list.</p>
-      <ul className="plain">{props.names.map((name) => <li key={name}>{bare(name)}</li>)}</ul>
+    <Dialog title={props.names.length ? `Bỏ ${props.names.length} mod khỏi GitHub?` : "Thay save và cài đặt trên GitHub?"} onClose={props.onClose}
+      actions={<><button onClick={props.onClose}>Thôi</button><button className="main" onClick={props.onPush}>{props.names.length ? "Bỏ và đẩy lên" : "Thay và đẩy lên"}</button></>}>
+      {props.names.length > 0 && <>
+        <p>Thư mục của bạn trên GitHub đang có các mod này, nhưng máy này không có. Đẩy lên bây giờ thì chúng mất khỏi list.</p>
+        <ul className="plain">{props.names.map((name) => <li key={name}>{bare(name)}</li>)}</ul>
+      </>}
+      {props.others.length > 0 && <>
+        <p>Các thứ này do máy khác của bạn đẩy lên. Đẩy từ máy này thì chúng bị thay.</p>
+        <ul className="plain">{props.others.map((name) => <li key={name}>{name}</li>)}</ul>
+      </>}
       <p className="notice">Đang ở máy mới? Bấm Thôi, rồi Lấy list của chính bạn trước.</p>
     </Dialog>
   );

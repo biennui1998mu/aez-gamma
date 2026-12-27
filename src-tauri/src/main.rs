@@ -299,15 +299,12 @@ async fn remove(app: AppHandle, names: Vec<String>) -> Result<Snapshot> {
     change(app, move |s| s.remove(&names)).await
 }
 /// Taking a change back or doing it again may also bring back another G.A.M.M.A. or xrRazom.
-async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<()> + Send + 'static) -> Result<Snapshot> {
+async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<Option<String>> + Send + 'static) -> Result<Snapshot> {
     work(app, |_, state| {
         let mut inner = state.lock();
         inner.conflicts = None;
         let store = inner.store_to_change()?;
-        let labels = |s: &Store| [s.undo_label(), s.redo_label()].map(|l| l.is_some_and(|l| l.starts_with(gamma::UPDATE_LABEL) || l.starts_with(RAZOM_LABEL)));
-        let was = labels(store);
-        job(store)?;
-        if was != labels(store) {
+        if job(store)?.is_some_and(|l| l.starts_with(gamma::UPDATE_LABEL) || l.starts_with(RAZOM_LABEL)) {
             gamma::clear_shaders(&store.inst);
         }
         let gamma = gamma::state_name(&store.inst);
@@ -319,11 +316,11 @@ async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<()> + 
 
 #[tauri::command]
 async fn undo(app: AppHandle) -> Result<Snapshot> {
-    step_back(app, |s| s.undo().map(|_| ())).await
+    step_back(app, |s| s.undo()).await
 }
 #[tauri::command]
 async fn redo(app: AppHandle) -> Result<Snapshot> {
-    step_back(app, |s| s.redo().map(|_| ())).await
+    step_back(app, |s| s.redo()).await
 }
 
 #[tauri::command]

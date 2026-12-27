@@ -23,7 +23,7 @@ type Ask =
   | { kind: "install"; view: PackageView; problem?: Problem }
   | { kind: "unpack"; file: string }
   | { kind: "push" }
-  | { kind: "gone"; names: string[] }
+  | { kind: "gone"; names: string[]; others: string[] }
   | { kind: "take"; preview: TakePreview }
   | { kind: "update"; update: GammaUpdate }
   | { kind: "left"; left: Left[] };
@@ -355,14 +355,14 @@ export function App({ api }: { api: Api }) {
       const signed = await run("Đăng nhập GitHub", () => api.signIn().then(() => true), () => "Đã đăng nhập.");
       if (!signed) return;
     }
-    const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone, along), (done) => done.gone.length
+    const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone, along), (done) => done.gone.length + done.others.length
       ? "Chưa đẩy gì."
       : done.same
-      ? "GitHub đã có đúng list này, không có gì để đẩy."
+      ? `GitHub đã có đúng list này, không có gì để đẩy.${done.notes.map((n) => ` ${n}`).join("")}`
       : `Đã đẩy ${done.mods} mod tự thêm. Lần này gửi ${done.sentFiles} file, ${size(done.sentBytes)}.${done.tooBig.length ? ` ${done.tooBig.length} file quá 100 MB bị bỏ lại.` : ""}${done.notes.map((n) => ` ${n}`).join("")}`, true);
     // The app has it written down; this is the copy on screen.
     if (done) setSnap((now) => now && { ...now, along });
-    if (done?.gone.length) setAsk({ kind: "gone", names: done.gone });
+    if (done && done.gone.length + done.others.length) setAsk({ kind: "gone", names: done.gone, others: done.others });
   };
   const askPush = () => {
     const before = people?.players.some((p) => p.name === people.me);
@@ -377,9 +377,9 @@ export function App({ api }: { api: Api }) {
     setAsk(null);
     const next = await run(`Lấy list của ${preview.by}`, () => api.takeList(along), () => `Danh sách mod giờ giống máy ${preview.by}.`);
     if (!next) return;
-    setSnap(next);
+    setSnap(next.snapshot);
     setSelected(EMPTY);
-    tell({ text: `Đã lấy list của ${preview.by}.`, undo: true });
+    tell({ text: `Đã lấy list của ${preview.by}.`, undo: next.undoable });
   };
   const planUpdate = async () => {
     setAsk(null);
@@ -617,7 +617,7 @@ export function App({ api }: { api: Api }) {
           onRepo={(value) => apply(api.setRepo(value)).then((ok) => { if (ok) setPeople(null); return ok; })} />
       )}
       {ask?.kind === "push" && <PushDialog repo={snap.repo} before={snap.along} first={!mine} onClose={() => setAsk(null)} onPush={(along) => void push(along)} />}
-      {ask?.kind === "gone" && <GoneDialog names={ask.names} onClose={() => { setAsk(null); setTab("sync"); }} onPush={() => void push(snap.along ?? EVERYTHING, true)} />}
+      {ask?.kind === "gone" && <GoneDialog names={ask.names} others={ask.others} onClose={() => { setAsk(null); setTab("sync"); }} onPush={() => void push(snap.along ?? EVERYTHING, true)} />}
       {ask?.kind === "take" && <TakeDialog preview={ask.preview} before={snap.take} onClose={() => { setAsk(null); setTab("sync"); }} onTake={(along) => void take(ask.preview, along)} />}
       {ask?.kind === "update" && <UpdateDialog update={ask.update} onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdate()} onUpdate={() => void update(ask.update.preview.to)} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}

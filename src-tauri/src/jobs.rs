@@ -1,6 +1,6 @@
 //! The long work: sharing lists over GitHub and updating G.A.M.M.A. Everything it does is shown in
 //! the window as it happens, and can be stopped.
-use crate::{moddb, save_settings, snapshot, work, App, Settings, Snapshot};
+use crate::{moddb, steam_id, save_settings, snapshot, work, App, Settings, Snapshot};
 use aez_core::extras::Extras;
 use aez_core::gamma::{self, Left};
 use aez_core::git::github_name;
@@ -223,7 +223,8 @@ pub async fn sync_push(app: AppHandle, drop_gone: bool, along: Extras) -> Result
         remember(app, state, |s| s.along = Some(along))?;
         let _one = hold(&state.jobs.repo);
         let lines = Lines::of(state.lock().store()?);
-        let mut sync = Sync::open(inst, &address(state))?;
+        let steam = steam_id(&state.lock().settings, inst);
+        let mut sync = Sync::open(inst, &address(state))?.steam(steam);
         if sync.may_push(job) == Some(false) {
             return Err(Error::new("Tài khoản GitHub này chưa được mời vào repo. Nhờ chủ repo thêm bạn ở Settings, Collaborators."));
         }
@@ -237,7 +238,8 @@ pub async fn sync_plan(app: AppHandle, name: String) -> Result<sync::Preview> {
     long(app, move |_, state, inst, job| {
         let _one = hold(&state.jobs.repo);
         let lines = Lines::of(state.lock().store()?);
-        let plan = Sync::open(inst, &address(state))?.plan(&lines, &name, job)?;
+        let steam = steam_id(&state.lock().settings, inst);
+        let plan = Sync::open(inst, &address(state))?.steam(steam).plan(&lines, &name, job)?;
         let preview = plan.preview.clone();
         *hold(&state.jobs.list) = Some(plan);
         Ok(preview)
@@ -245,8 +247,15 @@ pub async fn sync_plan(app: AppHandle, name: String) -> Result<sync::Preview> {
     .await
 }
 
+#[derive(Serialize)]
+pub struct Taken {
+    snapshot: Snapshot,
+    /// Whether undo would take this back, and not something before it.
+    undoable: bool,
+}
+
 #[tauri::command]
-pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Snapshot> {
+pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Taken> {
     long(app, move |app, state, inst, job| {
         remember(app, state, |s| s.take = Some(along))?;
         let _one = hold(&state.jobs.repo);
@@ -256,8 +265,8 @@ pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Snapshot> {
         let mut inner = state.lock();
         may_change(&inner)?;
         inner.conflicts = None;
-        sync.apply(inner.store()?, &plan, along, job)?;
-        Ok(snapshot(&inner))
+        let undoable = sync.apply(inner.store()?, &plan, along, job)?;
+        Ok(Taken { snapshot: snapshot(&inner), undoable })
     })
     .await
 }
