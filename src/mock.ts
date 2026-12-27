@@ -1,6 +1,6 @@
 /** A made-up installation for working on the window in a browser. Never part of the built app. */
 import type { Api, DropEvent } from "./api";
-import type { Finding, JobEvent, Line, PackageView, People, Snapshot } from "./types";
+import type { Extras, Finding, JobEvent, Line, PackageView, People, Snapshot } from "./types";
 
 const GROUPS = ["Nền tảng", "Âm thanh", "Đồ họa và thời tiết", "Hoạt ảnh và mô hình", "Vũ khí", "Giao diện", "Sinh tồn", "Quái vật", "Nhiệm vụ", "Shaders", "Mods of Mod"];
 const WORDS = ["Weapon", "Better", "Sound", "Overhaul", "Hud", "Zone", "Night", "Reload", "Textures", "Repair", "Ammo", "Dynamic", "Mutant", "Scopes", "Patch", "Weathers"];
@@ -35,14 +35,16 @@ export function mock(): Api {
   let tellDrop: (e: DropEvent) => void = () => {};
   let gamma = "12/09/2026 (3d3ca7d)";
   let repo = "biennui1998mu/gamma-mods";
+  let along: Extras | null = query.has("asked") ? { xrrazom: true, mcm: true, saves: false } : null;
+  let take: Extras | null = null;
   let stopped = false;
   let tellJob: (e: JobEvent) => void = () => {};
   const now = Date.now() / 1000;
   const marks = (from: Line[]) => from.map((l) => (l.kind === "separator" ? "|" : !l.on ? "." : l.number ? "g" : "m")).join("");
   const people: People = { me: query.has("signedout") ? null : "biennui1998mu", mayPush: query.has("uninvited") ? false : true, players: query.has("nobody") ? [] : [
-    { name: "biennui1998mu", time: now - 7300, gamma, on: 612, own: 35, bytes: 13_800_000_000, marks: marks(make(820)) },
-    { name: "an-em-hai", time: now - 400, gamma: "17/12/2026 (91ad391)", on: 588, own: 12, bytes: 2_100_000_000, marks: marks(make(760).map((l, i) => ({ ...l, on: l.on && i % 7 !== 0 }))) },
-    { name: "mot-nguoi-co-ten-dai-lam-luon-do", time: now - 9 * 86400, gamma: "", on: 40, own: 0, bytes: 0, marks: marks(make(40)) },
+    { name: "biennui1998mu", time: now - 7300, gamma, on: 612, own: 35, bytes: 13_800_000_000, marks: marks(make(820)), xrrazom: "1.5-dev.60a226129d", mcm: true, saves: 0 },
+    { name: "an-em-hai", time: now - 400, gamma: "17/12/2026 (91ad391)", on: 588, own: 12, bytes: 2_100_000_000, marks: marks(make(760).map((l, i) => ({ ...l, on: l.on && i % 7 !== 0 }))), xrrazom: "1.6", mcm: true, saves: 2 },
+    { name: "mot-nguoi-co-ten-dai-lam-luon-do", time: now - 9 * 86400, gamma: "", on: 40, own: 0, bytes: 0, marks: marks(make(40)), xrrazom: null, mcm: false, saves: 0 },
   ] };
   /** Plays a log at the pace of the real thing. */
   const play = async (title: string, lines: [tone: "command" | "output" | "good" | "bad", text: string][], meters = 20) => {
@@ -63,7 +65,7 @@ export function mock(): Api {
   const snap = (): Snapshot => ({
     install: query.has("none") ? null : { root: "G:\\GAMMA", gameDir: "G:\\Anomaly", version: "920", gamma },
     lines, undo: past.at(-1)?.label ?? null, redo: future.at(-1)?.label ?? null,
-    busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null, repo,
+    busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null, repo, along, take,
   });
   const change = (label: string, edit: (l: Line[]) => Line[]) => {
     past.push({ lines, label });
@@ -143,19 +145,23 @@ export function mock(): Api {
     openRepo: () => refuse("Không mở được trình duyệt."),
     people: () => (query.has("offline") ? refuse("Không kết nối được GitHub. Kiểm tra mạng rồi bấm Tải lại.") : wait(people, 500)),
     signIn: async () => { await wait(0, 800); people.me = "biennui1998mu"; },
-    push: async (dropGone) => {
+    push: async (dropGone, chosen) => {
+      along = chosen;
       await play("Đẩy mod lên GitHub", [["command", "git push origin main"], ["output", "To https://github.com/biennui1998mu/gamma-mods.git"], ["good", "Đã đồng bộ lên GitHub."]]);
-      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false, gone: !dropGone && query.has("gone") ? ["Better Snow", "Jaku's Grass"] : [] };
+      return { by: "biennui1998mu", mods: 35, files: 5120, bytes: 13_800_000_000, sentFiles: 212, sentBytes: 640_000_000, tooBig: [], same: false, gone: !dropGone && query.has("gone") ? ["Better Snow", "Jaku's Grass"] : [], xrrazom: "1.6", mcm: true, saves: 2, notes: query.has("ownexe") ? ["File chạy của xrRazom trên máy này không giống bản phát hành nào của tác giả, nên không ghi vào list."] : [] };
     },
     planList: async (by) => {
       await play("Đọc file mod", [["output", `Đọc list của ${by}`]]);
       return {
         by, time: now - 400, newMods: ["Better Snow", "497- Upgrade Tooltips - verdatim"], changedMods: ["Mods of Mod Patch"], off: lines.slice(2, 14).map((l) => l.name), on: [], order: true,
         downloadFiles: 812, downloadBytes: 1_930_000_000, missing: ["498- Smart Melee Targeting - Jack_Harris"], differs: ["12- Weapon Patch - Grok"], tooBig: [],
-        gammaHere: gamma, gammaThere: "17/12/2026 (91ad391)", nothing: query.has("same"),
+        gammaHere: gamma, gammaThere: "17/12/2026 (91ad391)",
+        xrrazom: query.has("noauthor") ? null : { version: "1.6", files: 38, bytes: 227_210_273 }, mcm: true, saves: ["mr bean - autosave", `player - autosave - ${by}`], savesBytes: 3_500_000,
+        notes: query.has("noauthor") ? ["Chưa lấy được xrRazom: Không tải được trang. Kiểm tra mạng rồi thử lại."] : [], nothing: query.has("same"),
       };
     },
-    takeList: async () => { await play("Tải mod của anh em", [["command", "git fetch origin (212 file)"], ["good", "Đã lắp xong list."]]); return change("Lấy list của an-em-hai", (l) => l); },
+    takeList: async (chosen) => {
+      take = chosen; await play("Tải mod của anh em", [["command", "git fetch origin (212 file)"], ["good", "Đã lắp xong list."]]); return change("Lấy list của an-em-hai", (l) => l); },
     gammaCheck: () => wait(!query.has("uptodate") && gamma.startsWith("12"), 300),
     planGamma: async () => {
       await play("Đọc bản mới", [["command", "git fetch origin main"]]);

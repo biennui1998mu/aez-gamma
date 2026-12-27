@@ -1,6 +1,7 @@
 //! The long work: sharing lists over GitHub and updating G.A.M.M.A. Everything it does is shown in
 //! the window as it happens, and can be stopped.
-use crate::{moddb, save_settings, snapshot, work, App, Snapshot};
+use crate::{moddb, save_settings, snapshot, work, App, Settings, Snapshot};
+use aez_core::extras::Extras;
 use aez_core::gamma::{self, Left};
 use aez_core::git::github_name;
 use aez_core::job::{Event, Job, Tone};
@@ -205,17 +206,28 @@ pub async fn sign_in(app: AppHandle) -> Result<()> {
     .await
 }
 
+/// Keeps what the player chose, for the next time.
+fn remember(app: &AppHandle, state: &App, change: impl FnOnce(&mut Settings)) -> Result<()> {
+    let mut inner = state.lock();
+    let mut settings = inner.settings.clone();
+    change(&mut settings);
+    save_settings(app, &settings)?;
+    inner.settings = settings;
+    Ok(())
+}
+
 /// `drop_gone`: the player agreed that mods missing on this PC leave the repository.
 #[tauri::command]
-pub async fn sync_push(app: AppHandle, drop_gone: bool) -> Result<Pushed> {
-    long(app, move |_, state, inst, job| {
+pub async fn sync_push(app: AppHandle, drop_gone: bool, along: Extras) -> Result<Pushed> {
+    long(app, move |app, state, inst, job| {
+        remember(app, state, |s| s.along = Some(along))?;
         let _one = hold(&state.jobs.repo);
         let lines = Lines::of(state.lock().store()?);
         let mut sync = Sync::open(inst, &address(state))?;
         if sync.may_push(job) == Some(false) {
             return Err(Error::new("Tài khoản GitHub này chưa được mời vào repo. Nhờ chủ repo thêm bạn ở Settings, Collaborators."));
         }
-        sync.push(&lines, drop_gone, job)
+        sync.push(&lines, drop_gone, along, job)
     })
     .await
 }
@@ -234,16 +246,17 @@ pub async fn sync_plan(app: AppHandle, name: String) -> Result<sync::Preview> {
 }
 
 #[tauri::command]
-pub async fn sync_take(app: AppHandle) -> Result<Snapshot> {
-    long(app, |_, state, inst, job| {
+pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Snapshot> {
+    long(app, move |app, state, inst, job| {
+        remember(app, state, |s| s.take = Some(along))?;
         let _one = hold(&state.jobs.repo);
         let plan = hold(&state.jobs.list).take().ok_or_else(|| Error::new("Hãy chọn lại list muốn lấy."))?;
         let sync = Sync::open(inst, &address(state))?;
-        sync.fetch(&plan, job)?;
+        sync.fetch(&plan, along, job)?;
         let mut inner = state.lock();
         may_change(&inner)?;
         inner.conflicts = None;
-        sync.apply(inner.store()?, &plan, job)?;
+        sync.apply(inner.store()?, &plan, along, job)?;
         Ok(snapshot(&inner))
     })
     .await

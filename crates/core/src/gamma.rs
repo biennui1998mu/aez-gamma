@@ -158,6 +158,14 @@ pub fn names(inst: &Instance) -> Result<HashSet<String>> {
     Ok(ModList::parse(&text).shown().map(|e| key(&e.name)).collect())
 }
 
+/// The files the installed G.A.M.M.A. puts into the game folder, by path in it, in lower case.
+pub fn in_game(inst: &Instance) -> Result<HashSet<String>> {
+    let clones = Clones::open(inst)?;
+    let base = format!("{}/", inst.game_dir.to_string_lossy().replace('\\', "/").to_lowercase());
+    let all = laid(&clones, &clones.applied, &inst.game_dir, &installed_rows(inst))?;
+    Ok(all.into_iter().filter(|(_, (folder, _))| folder.is_none()).filter_map(|(to, _)| Some(to.strip_prefix(&base)?.to_string())).collect())
+}
+
 fn installed_rows(inst: &Instance) -> Vec<Row> {
     rows(&String::from_utf8_lossy(&fs::read(inst.root.join(INSTALLED_LIST)).unwrap_or_default()))
 }

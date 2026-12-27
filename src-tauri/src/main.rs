@@ -4,12 +4,13 @@ mod helper;
 mod jobs;
 mod moddb;
 
+use aez_core::extras::Extras;
 use aez_core::files::{Conflicts, ModConflicts};
 use aez_core::fomod::View;
 use aez_core::instance::Busy;
 use aez_core::package::{self, Package, Part, Plan};
 use aez_core::store::{check_name, Finding, Line};
-use aez_core::sync::DEFAULT_REPO;
+use aez_core::sync::{DEFAULT_REPO, RAZOM_LABEL};
 use aez_core::{gamma, launch, Error, Instance, Result, Store};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -29,6 +30,9 @@ struct Settings {
     spacewar: Option<bool>,
     /// Where lists are shared, as `owner/name` on GitHub or any address Git knows. `None`: the group's own.
     repo: Option<String>,
+    /// What goes up with the list, and what comes along with somebody else's. `None`: not asked yet.
+    along: Option<Extras>,
+    take: Option<Extras>,
     /// Where the download list of G.A.M.M.A. comes from. Only tests set this.
     list: Option<String>,
 }
@@ -93,6 +97,8 @@ struct Snapshot {
     exes: Vec<String>,
     spacewar: bool,
     repo: String,
+    along: Option<Extras>,
+    take: Option<Extras>,
     /// A change that was cut off and has just been put back.
     recovered: Option<String>,
 }
@@ -128,6 +134,8 @@ fn snapshot(inner: &Inner) -> Snapshot {
         exes: inst.map(|i| launch::choices(&i.game_dir)).unwrap_or_default(),
         spacewar: inst.is_some_and(|i| steam_id(&inner.settings, i).as_deref() == Some("480")),
         repo: inner.settings.repo.clone().unwrap_or_else(|| DEFAULT_REPO.into()),
+        along: inner.settings.along,
+        take: inner.settings.take,
         recovered: None,
     }
 }
@@ -290,13 +298,13 @@ async fn rename(app: AppHandle, name: String, title: String) -> Result<Snapshot>
 async fn remove(app: AppHandle, names: Vec<String>) -> Result<Snapshot> {
     change(app, move |s| s.remove(&names)).await
 }
-/// Taking a change back or doing it again may also bring back another G.A.M.M.A.
+/// Taking a change back or doing it again may also bring back another G.A.M.M.A. or xrRazom.
 async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<()> + Send + 'static) -> Result<Snapshot> {
     work(app, |_, state| {
         let mut inner = state.lock();
         inner.conflicts = None;
         let store = inner.store_to_change()?;
-        let labels = |s: &Store| [s.undo_label(), s.redo_label()].map(|l| l.is_some_and(|l| l.starts_with(gamma::UPDATE_LABEL)));
+        let labels = |s: &Store| [s.undo_label(), s.redo_label()].map(|l| l.is_some_and(|l| l.starts_with(gamma::UPDATE_LABEL) || l.starts_with(RAZOM_LABEL)));
         let was = labels(store);
         job(store)?;
         if was != labels(store) {

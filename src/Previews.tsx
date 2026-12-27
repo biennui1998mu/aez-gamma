@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Along, EVERYTHING } from "./Along";
 import { Dialog } from "./Dialog";
-import type { GammaUpdate, Left, TakePreview } from "./types";
+import type { Extras, GammaUpdate, Left, TakePreview } from "./types";
 import { ago, bare, size } from "./words";
 
 /** A line that opens to show the names behind its number. */
@@ -14,15 +15,33 @@ function Names(props: { children: ReactNode; names: string[] }) {
   );
 }
 
-export function TakeDialog(props: { preview: TakePreview; onClose: () => void; onTake: () => void }) {
+export function PushDialog(props: { repo: string; before: Extras | null; first: boolean; onClose: () => void; onPush: (along: Extras) => void }) {
+  const [along, setAlong] = useState(props.before ?? EVERYTHING);
+  return (
+    <Dialog title={props.first ? "Đẩy list lên lần đầu" : "Đẩy list lên GitHub"} onClose={props.onClose}
+      actions={<><button onClick={props.onClose}>Thôi</button><button className="main" onClick={() => props.onPush(along)}>Đẩy lên</button></>}>
+      <p>App đẩy thứ tự mod và file của các mod tự thêm đang bật lên repo {props.repo}, trong thư mục riêng của bạn. Mod có sẵn trong GAMMA không đẩy lên.</p>
+      <Along value={along} onChange={setAlong} words={{
+        xrrazom: "Ghi lại bản đang dùng. Máy khác tự tải bản đó từ trang của tác giả.",
+        mcm: "Mọi lựa chọn trong menu cài đặt của các mod.",
+        saves: "5 save mới nhất. File save có ghi Steam ID của bạn.",
+      }} />
+      <p className="notice">Ai mở được repo đều xem và tải được những thứ này, và lịch sử của repo giữ lại cả bản cũ.{props.first && " Lần đầu có thể mất khá lâu; dừng giữa chừng thì lần sau đẩy tiếp phần còn lại."}</p>
+    </Dialog>
+  );
+}
+
+export function TakeDialog(props: { preview: TakePreview; before: Extras | null; onClose: () => void; onTake: (along: Extras) => void }) {
   const p = props.preview;
+  const [along, setAlong] = useState(props.before ?? EVERYTHING);
+  const bytes = p.downloadBytes + (along.xrrazom && p.xrrazom ? p.xrrazom.bytes : 0) + (along.saves ? p.savesBytes : 0);
   const otherGamma = p.gammaHere !== p.gammaThere;
   return (
     <Dialog title={`Lấy list của ${p.by}`} onClose={props.onClose}
       actions={p.nothing
         ? <button className="main" onClick={props.onClose}>Xong</button>
-        : <><span className="quiet">{p.downloadBytes ? `Tải ${size(p.downloadBytes)}` : "Không phải tải gì"}</span>
-          <button onClick={props.onClose}>Thôi</button><button className="main" onClick={props.onTake}>Lấy list</button></>}>
+        : <><span className="quiet">{bytes ? `Tải ${size(bytes)}` : "Không phải tải gì"}</span>
+          <button onClick={props.onClose}>Thôi</button><button className="main" onClick={() => props.onTake(along)}>Lấy list</button></>}>
       {p.nothing ? <p>List của bạn đã giống list này.</p> : <>
         <p>Danh sách mod của bạn sẽ giống máy {p.by} lúc đẩy lên ({ago(p.time)}). Lấy xong vẫn hoàn tác được.</p>
         <div>
@@ -32,7 +51,13 @@ export function TakeDialog(props: { preview: TakePreview; onClose: () => void; o
           <Names names={p.off}>Tắt {p.off.length} mod (không xóa)</Names>
           {p.order && <p className="names-plain">Sắp lại thứ tự</p>}
         </div>
+        <Along value={along} onChange={setAlong} words={{
+          xrrazom: p.xrrazom ? (p.xrrazom.files ? `Lên bản ${p.xrrazom.version}, thay ${p.xrrazom.files} file trong thư mục game. File lấy từ trang của tác giả.` : `Dùng chung mã game trên Steam với ${p.by} để mời được nhau.`) : undefined,
+          mcm: p.mcm ? `Thay cài đặt của bạn bằng của ${p.by}. Hoàn tác được.` : undefined,
+          saves: p.saves.length ? `Thêm ${p.saves.length} save: ${p.saves.join(", ")}. Save của bạn không bị đè, và hoàn tác list cũng không xóa save.` : undefined,
+        }} />
       </>}
+      {p.notes.map((note) => <p key={note} className="notice bad">{note}</p>)}
       {p.missing.length > 0 && (
         <div className="notice bad">Máy bạn thiếu {p.missing.length} mod GAMMA mà {p.by} đang dùng. {otherGamma ? "Hãy cập nhật GAMMA trước." : "Chúng sẽ bị bỏ qua."}
           <Names names={p.missing}>Xem tên</Names></div>

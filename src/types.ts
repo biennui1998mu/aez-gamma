@@ -21,8 +21,17 @@ export interface Snapshot {
   spacewar: boolean;
   /** Where lists are shared. */
   repo: string;
+  /** What goes up with the list, and what comes along with somebody else's. Null: not asked yet. */
+  along: Extras | null;
+  take: Extras | null;
   /** A change that was cut off and has just been put back. */
   recovered: string | null;
+}
+
+export interface Extras {
+  xrrazom: boolean;
+  mcm: boolean;
+  saves: boolean;
 }
 
 export interface Problem {
@@ -101,6 +110,9 @@ export interface Player {
   bytes: number;
   /** A letter for each line of the list: `|` group, `m` own mod, `g` of G.A.M.M.A., `.` off. */
   marks: string;
+  xrrazom: string | null;
+  mcm: boolean;
+  saves: number;
 }
 export interface People {
   players: Player[];
@@ -118,6 +130,10 @@ export interface Pushed {
   same: boolean;
   /** Up there but not on this PC. Then nothing was sent and the player is asked. */
   gone: string[];
+  xrrazom: string | null;
+  mcm: boolean;
+  saves: number;
+  notes: string[];
 }
 export interface TakePreview {
   by: string;
@@ -134,6 +150,13 @@ export interface TakePreview {
   tooBig: string[];
   gammaHere: string;
   gammaThere: string;
+  /** Null when the same release is here already. */
+  xrrazom: { version: string; files: number; bytes: number } | null;
+  mcm: boolean;
+  /** Names the new saves will get. */
+  saves: string[];
+  savesBytes: number;
+  notes: string[];
   nothing: boolean;
 }
 export interface GammaPreview {

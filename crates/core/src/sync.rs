@@ -3,8 +3,11 @@
 //! Everyone has a folder there: `nguoi-choi/<name>/` with `list.json` (the whole list with order and
 //! switches), `files.txt` (size, fingerprint and path of every shared file) and `mods/`. Only mods
 //! that do not come with G.A.M.M.A. are uploaded; the others everybody already has.
+//! If the player wants, `mcm.ltx` (settings) and `save/` go along, and the list names the release of
+//! xrRazom, whose programs everybody gets from its author.
 use crate::archive::safe_path;
 use crate::error::{Error, Explain, Result};
+use crate::extras::{self, Extras, Saved};
 use crate::gamma::unnumbered;
 use crate::git::{Git, Person, Repo, Source, TreeFile};
 use crate::hash::{self, Cache, Wanted};
@@ -12,6 +15,7 @@ use crate::instance::Instance;
 use crate::job::{Job, Tone};
 use crate::journal::Move;
 use crate::modlist::{key, SEPARATOR};
+use crate::razom::{self, Found, Razom, Shop};
 use crate::store::{check_name, Store, Wish};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -105,6 +109,10 @@ pub struct Shared {
     pub bytes: u64,
     /// G.A.M.M.A. mod to a fingerprint of its configs, to spot differing versions.
     pub configs: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xrrazom: Option<Razom>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saves: Vec<Saved>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -119,6 +127,10 @@ pub struct Player {
     /// The list in order, a letter for each line: `|` a group, `m` an own mod, `g` one of
     /// G.A.M.M.A., `.` a mod that is off.
     pub marks: String,
+    /// The release of xrRazom, whether the settings of MCM are there, and how many saves.
+    pub xrrazom: Option<String>,
+    pub mcm: bool,
+    pub saves: usize,
 }
 
 struct Local {
@@ -132,10 +144,15 @@ pub struct Sync {
     repo: Repo,
     inst: Instance,
     cache: Cache,
+    shop: Shop,
 }
 
 fn is_settings_mod(name: &str) -> bool {
     key(name).starts_with("g.a.m.m.a. mcm values")
+}
+
+fn is_mcm(rel: &str) -> bool {
+    rel == "mcm.ltx"
 }
 
 /// Files of a mod that are shared, without fingerprints yet.
@@ -184,6 +201,11 @@ pub struct Pushed {
     /// Mods in the player's folder that are not on this PC. When there are any, nothing was sent:
     /// the player has to say first that they may go.
     pub gone: Vec<String>,
+    pub xrrazom: Option<String>,
+    pub mcm: bool,
+    pub saves: usize,
+    /// What the player wanted along and did not get, in words.
+    pub notes: Vec<String>,
 }
 
 /// What taking over somebody's list would do, before any of it is done.
@@ -208,7 +230,22 @@ pub struct Preview {
     pub too_big: Vec<String>,
     pub gamma_here: String,
     pub gamma_there: String,
+    pub xrrazom: Option<RazomPreview>,
+    /// The other side's settings of MCM differ from the ones here.
+    pub mcm: bool,
+    /// Saves that are not here yet, by the names they will get.
+    pub saves: Vec<String>,
+    pub saves_bytes: u64,
+    pub notes: Vec<String>,
     pub nothing: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RazomPreview {
+    pub version: String,
+    pub files: usize,
+    pub bytes: u64,
 }
 
 struct FileStep {
@@ -228,7 +265,15 @@ pub struct Plan {
     download: Vec<(String, u64)>,
     /// Files with the wanted content that are on this PC already.
     here: HashMap<String, PathBuf>,
+    xrrazom: Option<razom::Change>,
+    /// Fingerprint and size of the settings, and the file they take the place of.
+    mcm: Option<(String, u64, PathBuf)>,
+    /// Files of saves: the name it gets, fingerprint, size and time.
+    saves: Vec<(String, String, u64, u64)>,
 }
+
+/// A list that also changed the programs of the game, so the drawn shaders have to go.
+pub const RAZOM_LABEL: &str = "Lấy list kèm xrRazom của";
 
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -245,7 +290,12 @@ impl Sync {
         // Another address is another store.
         let slug: String = address.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         let repo = Repo::open(Git::find(inst)?, &dir.join(format!("{slug}.git")), address)?;
-        Ok(Self { repo, inst: inst.clone(), cache: Cache::open(dir.join("hashes.txt")) })
+        Ok(Self { repo, inst: inst.clone(), cache: Cache::open(dir.join("hashes.txt")), shop: Shop::open(inst) })
+    }
+    /// Another place with releases of xrRazom, for tests.
+    pub fn shop_at(mut self, address: &str) -> Self {
+        self.shop = self.shop.at(address);
+        self
     }
 
     pub fn person(&self, ask: bool, job: &Job) -> Result<Person> {
@@ -275,10 +325,12 @@ impl Sync {
         let mut found = Vec::new();
         for name in self.repo.folders(&tip, &format!("{PEOPLE}/"))? {
             // A first upload that was cut off has no list yet.
-            let Ok((list, _)) = self.read_list(&tip, &name, job) else { continue };
+            let Ok((list, tree)) = self.read_list(&tip, &name, job) else { continue };
             found.push(Player {
                 on: list.list.iter().filter(|l| l.on && !l.name.ends_with(SEPARATOR)).count(),
                 marks: marks(&list),
+                mcm: tree.iter().any(|f| f.path == format!("{PEOPLE}/{name}/mcm.ltx")),
+                xrrazom: list.xrrazom.as_ref().map(|r| r.version().to_string()), saves: list.saves.len(),
                 own: list.own.len(), time: list.time, gamma: list.gamma, bytes: list.bytes, name,
             });
         }
@@ -315,8 +367,20 @@ impl Sync {
             .filter_map(|n| Some((n.clone(), config_print(&self.inst.mod_dir(n))?))).collect()
     }
 
+    /// Size of every file somebody sent, by fingerprint.
+    fn sizes(&self, tree: &[TreeFile], base: &str, job: &Job) -> Result<Option<HashMap<String, u64>>> {
+        let Some(file) = tree.iter().find(|f| f.path == format!("{base}files.txt")) else { return Ok(None) };
+        self.repo.fetch_small(std::slice::from_ref(&file.sha), job)?;
+        let text = self.repo.read(std::slice::from_ref(&file.sha))?.remove(&file.sha).unwrap_or_default();
+        Ok(Some(String::from_utf8_lossy(&text).lines().filter_map(|l| {
+            let mut parts = l.splitn(3, ' ');
+            let size = parts.next()?.parse().ok()?;
+            Some((parts.next()?.to_string(), size))
+        }).collect()))
+    }
+
     /// Puts this PC's list and own mods up, in the folder of whoever is signed in.
-    pub fn push(&mut self, store: &Lines, drop_gone: bool, job: &Job) -> Result<Pushed> {
+    pub fn push(&mut self, store: &Lines, drop_gone: bool, along: Extras, job: &Job) -> Result<Pushed> {
         let person = self.repo.person(false, job)?;
         let me = format!("{PEOPLE}/{}", person.login);
         let gamma = crate::gamma::names(&self.inst)?;
@@ -362,9 +426,54 @@ impl Sync {
                 places.insert(file.sha.clone(), (self.inst.mod_dir(name).join(&file.rel), file.size, meta));
             }
         }
+        let mut notes = Vec::new();
+        let mut note = |text: String| { job.log(Tone::Bad, text.clone()); notes.push(text) };
+        let mut xrrazom = None;
+        if along.xrrazom {
+            match self.shop.here(&self.inst.game_dir, job) {
+                Ok(Found::Release(found)) => {
+                    job.say(format!("xrRazom {}: người khác sẽ tải bản này từ trang của tác giả", found.version()));
+                    xrrazom = Some(found);
+                }
+                Ok(Found::None) => {}
+                Ok(Found::Other) => note("File chạy của xrRazom trên máy này không giống bản phát hành nào của tác giả, nên không ghi vào list.".into()),
+                Err(e) => {
+                    job.check()?;
+                    note(format!("Chưa ghi được bản xrRazom vào list: {}", e.message));
+                }
+            }
+        }
+        let mut more: Vec<(String, Wanted)> = Vec::new();
+        if along.mcm {
+            let winning = store.0.iter().rev().filter(|l| l.on).map(|l| l.name.as_str());
+            match extras::mcm_file(&self.inst, winning).and_then(Wanted::new) {
+                Some(file) => more.push(("mcm.ltx".into(), file)),
+                None => note("Chưa có cài đặt MCM nào để đẩy.".into()),
+            }
+        }
+        let mut saves = Vec::new();
+        for save in extras::saves(&self.inst).into_iter().filter(|_| along.saves).take(extras::SAVES) {
+            if save.files.iter().any(|(_, w)| w.size >= LARGEST_FILE) || safe_path(&save.saved.name).is_none_or(|p| p.as_os_str() != save.saved.name.as_str()) {
+                note(format!("Save {} quá 100 MB hoặc có tên lạ, không đẩy lên.", save.saved.name));
+                continue;
+            }
+            saves.push(save.saved);
+            more.extend(save.files.into_iter().map(|(name, w)| (format!("save/{name}"), w)));
+        }
+        let shas = self.cache.of_all(&more.iter().map(|(_, w)| w.clone()).collect::<Vec<_>>(), job, "Đọc save và cài đặt")?;
+        for ((rel, file), sha) in more.into_iter().zip(shas) {
+            listing.push_str(&format!("{} {sha} {rel}\n", file.size));
+            tree.push(TreeFile { path: format!("{me}/{rel}"), sha: sha.clone() });
+            places.insert(sha, (file.path, file.size, false));
+        }
+        let mcm = tree.iter().any(|f| f.path == format!("{me}/mcm.ltx"));
         let mut list = Shared {
             format: FORMAT, by: person.login.clone(), time: now(), gamma: crate::gamma::state_name(&self.inst),
-            list: store.0.clone(), own: mine.clone(), too_big: too_big.clone(), files: count, bytes, configs,
+            list: store.0.clone(), own: mine.clone(), too_big: too_big.clone(), files: count, bytes, configs, xrrazom, saves,
+        };
+        let result = |list: &Shared, sent: (usize, u64), same: bool, gone: Vec<String>, notes: &[String]| Pushed {
+            by: list.by.clone(), mods: list.own.len(), files: list.files, bytes: list.bytes, sent_files: sent.0, sent_bytes: sent.1,
+            too_big: list.too_big.clone(), same, gone, xrrazom: list.xrrazom.as_ref().map(|r| r.version().to_string()), mcm, saves: list.saves.len(), notes: notes.to_vec(),
         };
 
         let mut sent: (usize, u64) = (0, 0);
@@ -380,7 +489,18 @@ impl Sync {
                 let gone: Vec<String> = old.into_iter().filter(|n| !mine.iter().any(|m| key(m) == key(n)) && !self.inst.mod_dir(n).is_dir()).collect();
                 if !gone.is_empty() {
                     job.say(format!("Trên GitHub đang có {} mod mà máy này không có, chưa đẩy gì.", gone.len()));
-                    return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: sent.0, sent_bytes: sent.1, too_big, same: false, gone });
+                    return Ok(result(&list, sent, false, gone, &notes));
+                }
+            }
+            if let (Some(tip), true, true) = (&tip, along.saves, list.saves.is_empty()) {
+                // A PC without any save, for example a new one: the ones up there may be the last.
+                if let Ok((old, old_tree)) = self.read_list(tip, &person.login, job) {
+                    let sizes = self.sizes(&old_tree, &format!("{me}/"), job)?.unwrap_or_default();
+                    for file in old_tree.into_iter().filter(|f| f.path.starts_with(&format!("{me}/save/"))) {
+                        listing.push_str(&format!("{} {} {}\n", sizes.get(&file.sha).unwrap_or(&0), file.sha, &file.path[me.len() + 1..]));
+                        tree.push(file);
+                    }
+                    list.saves = old.saves;
                 }
             }
             let known = crate::git::known(&there);
@@ -436,12 +556,12 @@ impl Sync {
             if let (Some(tip), true) = (&tip, sent.0 == 0) {
                 if let Ok((old, old_tree)) = self.read_list(tip, &person.login, job) {
                     let paths = |files: &[TreeFile]| files.iter().map(|f| (f.path.clone(), f.sha.clone())).collect::<HashSet<_>>();
-                    let old_mods: Vec<TreeFile> = old_tree.into_iter().filter(|f| f.path.starts_with(&format!("{me}/mods/"))).collect();
+                    let old_files: Vec<TreeFile> = old_tree.into_iter().filter(|f| f.path != format!("{me}/modlist.txt") && f.path != format!("{me}/list.json") && f.path != format!("{me}/files.txt")).collect();
                     list.time = old.time;
                     let same = serde_json::to_string(&old).ok() == serde_json::to_string(&list).ok();
-                    if same && paths(&old_mods) == paths(&tree) {
+                    if same && paths(&old_files) == paths(&tree) {
                         job.log(Tone::Good, "Trên GitHub đã đúng bản này, không có gì mới để đẩy.");
-                        return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: 0, sent_bytes: 0, too_big, same: true, gone: vec![] });
+                        return Ok(result(&list, sent, true, vec![], &notes));
                     }
                     list.time = now();
                 }
@@ -469,7 +589,7 @@ impl Sync {
                 drop(change);
                 self.repo.look(job)?;
                 job.log(Tone::Good, format!("Đã đẩy lên main, thư mục {me}."));
-                return Ok(Pushed { by: person.login, mods: mine.len(), files: count, bytes, sent_files: sent.0, sent_bytes: sent.1, too_big, same: false, gone: vec![] });
+                return Ok(result(&list, sent, false, vec![], &notes));
             }
             job.say("Có người vừa đẩy lên trước, làm lại trên bản mới nhất.");
         }
@@ -483,16 +603,12 @@ impl Sync {
         let base = format!("{PEOPLE}/{name}/");
         let refuse = |what: &str| Error::with(format!("List của {name} có tên không hợp lệ nên app không lấy."), what);
 
-        let sizes = tree.iter().find(|f| f.path == format!("{base}files.txt")).ok_or_else(|| refuse("files.txt"))?.sha.clone();
-        self.repo.fetch_small(std::slice::from_ref(&sizes), job)?;
-        let text = self.repo.read(std::slice::from_ref(&sizes))?.remove(&sizes).unwrap_or_default();
-        let sizes: HashMap<String, u64> = String::from_utf8_lossy(&text).lines().filter_map(|l| {
-            let mut parts = l.splitn(3, ' ');
-            let size = parts.next()?.parse().ok()?;
-            Some((parts.next()?.to_string(), size))
-        }).collect();
+        let sizes = self.sizes(&tree, &base, job)?.ok_or_else(|| refuse("files.txt"))?;
 
         // What the other side sent is checked like an archive from the internet.
+        if check_name(name).ok().as_deref() != Some(name) {
+            return Err(refuse(name));
+        }
         for own in &list.own {
             if check_name(own).ok().as_ref() != Some(own) {
                 return Err(refuse(own));
@@ -518,7 +634,7 @@ impl Sync {
         let present: Vec<String> = list.own.iter().filter_map(|n| folder_of(n)).collect();
         let mut local = self.scan(&present, job)?;
 
-        let mut plan = Plan { preview: Preview { by: name.into(), time: list.time, too_big: list.too_big.clone(), ..Preview::default() }, wishes: vec![], whole: vec![], steps: vec![], download: vec![], here: HashMap::new() };
+        let mut plan = Plan { preview: Preview { by: name.into(), time: list.time, too_big: list.too_big.clone(), ..Preview::default() }, wishes: vec![], whole: vec![], steps: vec![], download: vec![], here: HashMap::new(), xrrazom: None, mcm: None, saves: vec![] };
         for (folder, files) in &local {
             for file in files.iter().filter(|f| !f.rel.eq_ignore_ascii_case("meta.ini")) {
                 plan.here.insert(file.sha.clone(), self.inst.mod_dir(folder).join(&file.rel));
@@ -593,10 +709,74 @@ impl Sync {
             .filter(|(n, print)| here.contains_key(&key(n)) && prints.get(&key(n)) != Some(print))
             .map(|(n, _)| n.clone()).collect();
         plan.preview.gamma_here = crate::gamma::state_name(&self.inst);
-        plan.preview.gamma_there = list.gamma;
+        plan.preview.gamma_there = list.gamma.clone();
+        self.plan_extras(&list, &tree, &sizes, &mut plan, job)?;
         let p = &mut plan.preview;
-        p.nothing = p.new_mods.is_empty() && p.changed_mods.is_empty() && p.off.is_empty() && p.on.is_empty() && !p.order;
+        p.nothing = p.xrrazom.is_none() && !p.mcm && p.saves.is_empty() && p.new_mods.is_empty() && p.changed_mods.is_empty() && p.off.is_empty() && p.on.is_empty() && !p.order;
         Ok(plan)
+    }
+
+    fn plan_extras(&mut self, list: &Shared, tree: &[TreeFile], sizes: &HashMap<String, u64>, plan: &mut Plan, job: &Job) -> Result<()> {
+        let base = format!("{PEOPLE}/{}/", plan.preview.by);
+        let size = |sha: &String| sizes.get(sha).copied().unwrap_or(0);
+        if let Some(wanted) = &list.xrrazom {
+            let inst = self.inst.clone();
+            let laid = || crate::gamma::in_game(&inst).unwrap_or_default();
+            match self.shop.change(wanted, &self.inst.game_dir, laid, job) {
+                Ok(None) => {}
+                Ok(Some(change)) => {
+                    plan.preview.xrrazom = Some(RazomPreview { version: change.razom.version().into(), files: change.files, bytes: change.download });
+                    plan.xrrazom = Some(change);
+                }
+                Err(e) => {
+                    job.check()?;
+                    job.log(Tone::Bad, e.to_string());
+                    plan.preview.notes.push(format!("Chưa lấy được xrRazom: {}", e.message));
+                }
+            }
+        }
+        if let Some(file) = tree.iter().find(|f| f.path.strip_prefix(&base).is_some_and(is_mcm)) {
+            // Which file counts is decided by the list as it will be.
+            let winning = plan.wishes.iter().rev().filter(|w| w.on).map(|w| w.name.as_str()).filter(|n| plan.whole.iter().all(|(whole, _)| key(whole) != key(n)));
+            let here = extras::mcm_file(&self.inst, winning);
+            if here.as_deref().map(hash::of_file).transpose()?.as_ref() != Some(&file.sha) {
+                plan.preview.mcm = true;
+                plan.mcm = Some((file.sha.clone(), size(&file.sha), here.unwrap_or_else(|| extras::new_mcm_file(&self.inst))));
+            }
+        }
+
+        // Saves only ever get added: nobody's own game is lost by taking a list.
+        let mut theirs: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        for file in tree {
+            let Some(name) = file.path.strip_prefix(&format!("{base}save/")) else { continue };
+            let exact = !name.contains('/') && safe_path(name).is_some_and(|p| p.as_os_str() == name);
+            let Some((stem, kind)) = extras::save_part(name).filter(|_| exact) else {
+                return Err(Error::with(format!("List của {} có tên không hợp lệ nên app không lấy.", plan.preview.by), name));
+            };
+            theirs.entry(stem.to_string()).or_default().push((kind, file.sha.clone()));
+        }
+        let mine = extras::saves(&self.inst);
+        let parts: Vec<Wanted> = mine.iter().flat_map(|s| &s.files).filter(|(f, _)| extras::save_part(f).is_some_and(|(_, k)| k == "scop")).map(|(_, w)| w.clone()).collect();
+        let have: HashSet<String> = if theirs.is_empty() { HashSet::new() } else { self.cache.of_all(&parts, job, "Đọc save")?.into_iter().collect() };
+        // Any file of that name is in the way, also a picture without its save.
+        let mut taken: HashSet<String> = fs::read_dir(extras::saves_dir(&self.inst)).into_iter().flatten().flatten()
+            .filter_map(|e| Some(e.file_name().to_string_lossy().rsplit_once('.')?.0.to_lowercase())).collect();
+        for (stem, files) in theirs {
+            let Some((_, whole)) = files.iter().find(|(kind, _)| kind == "scop") else { continue };
+            if have.contains(whole) {
+                continue;
+            }
+            let others = (1..).map(|n| if n == 1 { format!("{stem} - {}", plan.preview.by) } else { format!("{stem} - {} {n}", plan.preview.by) });
+            let name = std::iter::once(stem.clone()).chain(others).find(|n| !taken.contains(&n.to_lowercase())).expect("some number is free");
+            taken.insert(name.to_lowercase());
+            let time = list.saves.iter().find(|s| key(&s.name) == key(&stem)).map_or(list.time, |s| s.time);
+            for (kind, sha) in files {
+                plan.preview.saves_bytes += size(&sha);
+                plan.saves.push((format!("{name}.{kind}"), sha.clone(), size(&sha), time));
+            }
+            plan.preview.saves.push(name);
+        }
+        Ok(())
     }
 
     fn blobs(&self) -> PathBuf {
@@ -604,31 +784,102 @@ impl Sync {
     }
 
     /// Downloads what the plan needs. Can be cut off and called again.
-    pub fn fetch(&self, plan: &Plan, job: &Job) -> Result<()> {
+    pub fn fetch(&self, plan: &Plan, along: Extras, job: &Job) -> Result<()> {
+        let mut wanted: BTreeMap<String, u64> = plan.download.iter().cloned().collect();
+        wanted.extend(plan.mcm.iter().filter(|_| along.mcm).map(|(sha, size, _)| (sha.clone(), *size)));
+        wanted.extend(plan.saves.iter().filter(|_| along.saves).map(|(_, sha, size, _)| (sha.clone(), *size)));
         // Everything is on disk twice for a moment: packed and unpacked.
-        need_room(&self.inst.own_dir(), plan.preview.download_bytes + FETCH_SIZE)?;
-        self.repo.download(&plan.download, &self.blobs(), FETCH_SIZE, job)
+        need_room(&self.inst.own_dir(), wanted.values().sum::<u64>() + FETCH_SIZE)?;
+        self.repo.download(&wanted.into_iter().collect::<Vec<_>>(), &self.blobs(), FETCH_SIZE, job)?;
+        match &plan.xrrazom {
+            Some(change) if along.xrrazom => self.shop.fetch(change, job),
+            _ => Ok(()),
+        }
     }
 
     /// Puts the downloaded files and the list in place, as one step that can be taken back.
-    pub fn apply(&self, store: &mut Store, plan: &Plan, job: &Job) -> Result<()> {
+    pub fn apply(&self, store: &mut Store, plan: &Plan, along: Extras, job: &Job) -> Result<()> {
         store.prepare()?;
         job.step("Lắp vào GAMMA", 0, 0);
         let id = store.next_id();
         let ready = store.ready_dir(id);
+        // The game may be on another drive, so its files are made ready there.
+        let game_ready = self.inst.game_dir.join(".aez/ready").join(id.to_string());
+        let programs = plan.xrrazom.as_ref().filter(|_| along.xrrazom);
+        let mut added = Vec::new();
         let result = self.put_together(&ready, id, plan, job).and_then(|mut moves| {
+            self.put_extras(&ready, &game_ready, id, plan, along, &mut moves, job)?;
             for wish in plan.wishes.iter().filter(|w| w.name.ends_with(SEPARATOR) && !self.inst.mod_dir(&w.name).exists()) {
                 fs::create_dir_all(ready.join(&wish.name)).explain("Không tạo được thư mục cho nhóm.")?;
                 moves.push(Move { from: format!(".aez/ready/{id}/{}", wish.name), to: format!("mods/{}", wish.name) });
             }
-            store.take_over(id, format!("Lấy list của {}", plan.preview.by), moves, &plan.wishes)
+            if along.saves {
+                self.add_saves(plan, &mut added).explain("Không chép được save vào game. Hãy lấy list lại.")?;
+            }
+            let label = if programs.is_some() { RAZOM_LABEL } else { "Lấy list của" };
+            job.step("Lắp vào GAMMA", 0, 0);
+            store.take_over(id, format!("{label} {}", plan.preview.by), moves, &plan.wishes)
         });
         if result.is_err() {
             store.drop_ready(&ready);
+            store.drop_ready(&game_ready);
+            for file in added {
+                let _ = fs::remove_file(file);
+            }
             return result;
+        }
+        let _ = fs::remove_dir_all(&game_ready);
+        if let Some(change) = programs {
+            self.shop.done(change);
+            crate::gamma::clear_shaders(&self.inst);
         }
         let _ = fs::remove_dir_all(self.blobs());
         job.log(Tone::Good, format!("Đã lắp xong list của {}.", plan.preview.by));
+        Ok(())
+    }
+
+    /// Adds the other side's saves. They are no part of the change: the game may write into one of
+    /// them, and taking the list back must not take away what was played since.
+    fn add_saves(&self, plan: &Plan, added: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        let dir = extras::saves_dir(&self.inst);
+        fs::create_dir_all(&dir)?;
+        for (name, sha, _, time) in &plan.saves {
+            let mut to = fs::File::options().write(true).create_new(true).open(dir.join(name))?;
+            added.push(dir.join(name));
+            std::io::copy(&mut fs::File::open(self.blobs().join(sha))?, &mut to)?;
+            // The game sorts its list by time.
+            let _ = to.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(*time));
+        }
+        Ok(())
+    }
+
+    /// The programs and settings the player wants along.
+    #[allow(clippy::too_many_arguments)]
+    fn put_extras(&self, ready: &Path, game_ready: &Path, id: u64, plan: &Plan, along: Extras, moves: &mut Vec<Move>, job: &Job) -> Result<()> {
+        let text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let blob = |sha: &str, to: &Path| -> Result<()> {
+            fs::create_dir_all(to.parent().expect("has a parent")).explain("Không tạo được thư mục tạm.")?;
+            fs::copy(self.blobs().join(sha), to).map(|_| ()).explain("Không chép được file. Ổ đĩa có thể đã đầy.")
+        };
+        let game = &self.inst.game_dir;
+        let game_trash = game.join(".aez/trash").join(id.to_string());
+        if let Some(change) = plan.xrrazom.as_ref().filter(|_| along.xrrazom) {
+            let (put, drop) = self.shop.unpack(change, &self.inst, game_ready, job)?;
+            for rel in drop.iter().chain(put.keys()).filter(|rel| game.join(rel).exists()) {
+                moves.push(Move { from: text(&game.join(rel)), to: text(&game_trash.join(rel)) });
+            }
+            for (rel, from) in &put {
+                moves.push(Move { from: text(from), to: text(&game.join(rel)) });
+            }
+        }
+        if let Some((sha, _, to)) = plan.mcm.as_ref().filter(|_| along.mcm) {
+            let inside = text(to.strip_prefix(&self.inst.root).unwrap_or(to));
+            blob(sha, &ready.join("mcm/axr_options.ltx"))?;
+            if to.exists() {
+                moves.push(Move { from: inside.clone(), to: format!(".aez/trash/{id}/mcm/axr_options.ltx") });
+            }
+            moves.push(Move { from: format!(".aez/ready/{id}/mcm/axr_options.ltx"), to: inside });
+        }
         Ok(())
     }
 
@@ -709,7 +960,7 @@ fn readable(list: &Shared) -> String {
     text
 }
 
-const README: &str = "# Mod của anh em\n\nAnh Em Zone Launcher ghi repo này. Mỗi người một thư mục trong `nguoi-choi/`:\n\n- `list.json`: danh sách mod, thứ tự, bật/tắt\n- `modlist.txt`: cũng danh sách đó, để người đọc\n- `mods/`: file của các mod tự thêm (mod có sẵn trong G.A.M.M.A. không nằm ở đây)\n\nMuốn dùng list của ai: mở app, vào Đồng bộ, chọn tên người đó. Mod thuộc về tác giả của chúng; nguồn ghi trong `meta.ini` của từng mod.\n";
+const README: &str = "# Mod của anh em\n\nAnh Em Zone Launcher ghi repo này. Mỗi người một thư mục trong `nguoi-choi/`:\n\n- `list.json`: danh sách mod, thứ tự, bật/tắt\n- `modlist.txt`: cũng danh sách đó, để người đọc\n- `mods/`: file của các mod tự thêm (mod có sẵn trong G.A.M.M.A. không nằm ở đây)\n- `mcm.ltx`: cài đặt MCM, `save/`: save mới nhất (nếu người đó chọn đẩy kèm)\n\nFile chạy của xrRazom không nằm ở đây: `list.json` ghi tên bản, app tải bản đó từ trang của tác giả.\n\nMuốn dùng list của ai: mở app, vào Đồng bộ, chọn tên người đó. Mod thuộc về tác giả của chúng; nguồn ghi trong `meta.ini` của từng mod.\n";
 
 #[cfg(test)]
 mod tests {

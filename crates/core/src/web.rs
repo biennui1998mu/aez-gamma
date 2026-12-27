@@ -14,10 +14,28 @@ fn curl() -> Command {
     Command::new(own.unwrap_or_else(|| "curl".into()))
 }
 
+/// Only encrypted connections, except to a server on this PC, which tests use.
+fn only(url: &str) -> &'static str {
+    if url.starts_with("http://127.0.0.1:") { "=http" } else { "=https" }
+}
+
+/// The last bytes of a large file, at most `count` of them.
+pub fn end_of(url: &str, size: u64, count: u64) -> Result<Vec<u8>> {
+    let mut command = curl();
+    let count = count.min(size);
+    quiet(&mut command).args(["-sSL", "--fail", "--proto", only(url), "--proto-redir", only(url), "-m", "60", "-A", AGENT, "-r"])
+        .arg(format!("{}-", size - count)).args(["--max-filesize", &count.to_string(), "--", url]);
+    let out = command.output().explain("Không chạy được curl.")?;
+    if !out.status.success() || out.stdout.len() as u64 != count {
+        return Err(Error::with("Không lấy được dữ liệu từ mạng.", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(out.stdout)
+}
+
 /// Asks for a page of an API. The token goes in on the side, where no list of programs shows it.
 pub fn get(url: &str, token: Option<&str>) -> Result<String> {
     let mut command = curl();
-    quiet(&mut command).args(["-sSL", "--fail-with-body", "--proto", "=https", "-m", "30", "-A", AGENT, "-K", "-", "--", url])
+    quiet(&mut command).args(["-sSL", "--fail-with-body", "--proto", only(url), "-m", "30", "-A", AGENT, "-K", "-", "--", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().explain("Không chạy được curl.")?;
     if let Some(mut stdin) = child.stdin.take() {

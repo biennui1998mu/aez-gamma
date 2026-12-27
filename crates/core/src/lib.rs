@@ -2,6 +2,7 @@
 pub mod archive;
 pub mod art;
 pub mod error;
+pub mod extras;
 pub mod files;
 pub mod fomod;
 pub mod gamma;
@@ -15,6 +16,7 @@ pub mod launch;
 pub mod modlist;
 pub mod package;
 pub mod procs;
+pub mod razom;
 pub mod store;
 pub mod sync;
 pub mod vfs;

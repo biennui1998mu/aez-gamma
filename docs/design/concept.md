@@ -10,7 +10,7 @@ Bốn màn: **Chơi**, **Mod**, **Đồng bộ**, **Nhật ký**. Phần sơn lu
 
 - **Màn Chơi:** nửa trên là cửa sổ nhìn ra Zone, nửa dưới (54%) là phần sơn có tên trạng thái, dải mod và nút Chơi. Khung cảnh lấy từ màn hình chờ trong chính bản game của người chơi, mỗi lần mở app một cảnh khác, ghi tên nơi đó ở góc phải. Máy không có ảnh thì để tường vôi trơn. Ảnh chỉ có ở màn này.
 - **Màn Mod:** phần sơn hạ xuống thành thanh đáy 96 px, vẫn giữ trạng thái, dải mod, nút Chơi. Danh sách chiếm phần trên.
-- **Màn Đồng bộ:** phần trên là list của từng người, mỗi người một hàng có dải mod của họ, nhìn là so được với mình. Thanh sơn nói về list của mình, nút vàng là "Đồng bộ lên GitHub".
+- **Màn Đồng bộ:** phần trên là list của từng người, mỗi người một hàng có dải mod của họ, nhìn là so được với mình. Thanh sơn nói về list của mình, nút vàng là "Đồng bộ lên GitHub". Dòng đầu màn ghi đang đẩy kèm gì (xrRazom, cài đặt MCM, save), có nút phụ "Đổi".
 - **Màn Nhật ký:** phần trên là chữ chạy của các chương trình (git, curl, 7-Zip), đúng như chúng in ra. Thanh sơn nói đang làm tới đâu, vạch kẻ trên cùng đầy dần, có nút Dừng.
 - Việc dài bắt đầu thì app tự chuyển sang Nhật ký. Chuyển đi chỗ khác được; khi đó phần trăm hiện ngay trên thẻ Nhật ký.
 - **Kéo file vào:** phần sơn dâng lên gần kín cửa sổ, hiện "Thả ra để cài".
@@ -69,6 +69,7 @@ Bội số của 4. Lề cửa sổ 24, lề hộp thoại 24, giữa các khố
 | Hàng của người chơi | cao 92: tên 15/600, dòng chữ phụ 13, dải mod cao 28, nút phụ "Lấy list" bên phải |
 | Nhật ký | chữ Cascadia Mono 13 (đây là chữ của chương trình, cần thẳng cột), nền `stripe`. Lệnh màu `bone`, lời chương trình `ash`, xong `#8fc7a6`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
 | Có bản mới | câu dưới trạng thái ở màn Chơi và nút phụ "Cập nhật GAMMA" cạnh nút Chơi, không bật hộp thoại |
+| Phần đi kèm | hàng có công tắc, đúng mẫu công tắc trong Cài đặt: tên 15/600, dòng chữ phụ nói chuyện gì sẽ xảy ra. Dùng cả khi đẩy lên và khi lấy về; chỉ hiện phần thật sự có |
 | Báo kết quả | một dòng nổi ngay trên phần sơn, tự ẩn sau 6 giây, có nút Hoàn tác nếu lùi được |
 | Lỗi | cùng chỗ với báo kết quả, vạch trái `rust`, không tự ẩn |
 | Trống | một câu nói phải làm gì tiếp, không hình minh họa |

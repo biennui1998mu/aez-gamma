@@ -1,5 +1,6 @@
 //! Two PCs sharing lists through a repository on this one.
 use aez_core::error::Result;
+use aez_core::extras::Extras;
 use aez_core::job::{Event, Job};
 use aez_core::sync::{Lines, Preview, Pushed, Sync};
 use aez_core::{Instance, Store};
@@ -8,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
+const NONE: Extras = Extras { xrrazom: false, mcm: false, saves: false };
+const ALL: Extras = Extras { xrrazom: true, mcm: true, saves: true };
 const GAMMA: &str = "-Old - Z\n+2- Sounds - B\n+1- Guns - A\n-GAMMA_separator\n";
 
 fn put(path: PathBuf, bytes: impl AsRef<[u8]>) {
@@ -24,6 +27,8 @@ struct Pc {
     _tmp: tempfile::TempDir,
     store: Store,
     server: PathBuf,
+    /// Where releases of xrRazom are. By default nobody answers there.
+    shop: String,
 }
 
 impl Pc {
@@ -41,13 +46,13 @@ impl Pc {
             put(root.join("mods").join(path), bytes);
         }
         let (store, _) = Store::open(Instance::open(&root).unwrap()).unwrap();
-        Self { _tmp: tmp, store, server: server.to_path_buf() }
+        Self { _tmp: tmp, store, server: server.to_path_buf(), shop: "http://127.0.0.1:9".into() }
     }
     fn job<T>(&mut self, f: impl FnOnce(&mut Store, &mut Sync, &Job) -> Result<T>) -> Result<T> {
         let log = std::sync::Mutex::new(Vec::new());
         let stop = AtomicBool::new(false);
         let send = |e: Event| if let Event::Log { text, .. } = e { log.lock().unwrap().push(text) };
-        let mut sync = Sync::open(&self.store.inst, &self.server.to_string_lossy()).unwrap();
+        let mut sync = Sync::open(&self.store.inst, &self.server.to_string_lossy()).unwrap().shop_at(&self.shop);
         let result = f(&mut self.store, &mut sync, &Job::new(&stop, &send));
         if result.is_err() {
             eprintln!("{}", log.lock().unwrap().join("\n"));
@@ -55,13 +60,28 @@ impl Pc {
         result
     }
     fn push(&mut self) -> Result<Pushed> {
-        self.job(|store, sync, job| sync.push(&Lines::of(store), false, job))
+        self.push_with(NONE)
+    }
+    fn push_with(&mut self, along: Extras) -> Result<Pushed> {
+        self.job(|store, sync, job| sync.push(&Lines::of(store), false, along, job))
+    }
+    fn game(&self, path: &str) -> PathBuf {
+        self.store.inst.game_dir.join(path)
+    }
+    fn saves(&self) -> Vec<(String, String)> {
+        let mut all: Vec<_> = fs::read_dir(self.game("appdata/savedgames")).into_iter().flatten().flatten()
+            .map(|e| (e.file_name().to_string_lossy().into_owned(), fs::read_to_string(e.path()).unwrap())).collect();
+        all.sort();
+        all
     }
     fn take(&mut self, name: &str) -> Result<Preview> {
+        self.take_with(name, NONE)
+    }
+    fn take_with(&mut self, name: &str, along: Extras) -> Result<Preview> {
         self.job(|store, sync, job| {
             let plan = sync.plan(&Lines::of(store), name, job)?;
-            sync.fetch(&plan, job)?;
-            sync.apply(store, &plan, job)?;
+            sync.fetch(&plan, along, job)?;
+            sync.apply(store, &plan, along, job)?;
             Ok(plan.preview)
         })
     }
@@ -227,7 +247,7 @@ fn another_pc_does_not_wipe_out_the_mods() {
     let pushed = fresh.push().unwrap();
     assert_eq!((pushed.gone, pushed.same), (vec!["Súng mới".to_string()], false));
     assert_eq!(server.files(), files);
-    let pushed = fresh.job(|store, sync, job| sync.push(&Lines::of(store), true, job)).unwrap();
+    let pushed = fresh.job(|store, sync, job| sync.push(&Lines::of(store), true, NONE, job)).unwrap();
     assert!(pushed.gone.is_empty());
     assert!(!server.files().iter().any(|f| f.contains("Súng mới")));
 }
@@ -270,5 +290,286 @@ fn refuses_a_list_that_reaches_outside() {
         let error = a.take("bad").unwrap_err();
         assert!(error.message.contains("không hợp lệ"), "{error}");
         assert_eq!(a.list(), before);
+    }
+}
+
+fn save(pc: &Pc, name: &str, text: &str, time: u64) {
+    let path = pc.game("appdata/savedgames").join(name);
+    put(path.clone(), text);
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(time);
+    fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+}
+fn pairs(of: &[(&str, &str)]) -> Vec<(String, String)> {
+    of.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+#[test]
+fn saves_are_added_and_never_replace_one() {
+    let server = Server::new();
+    let mut a = Pc::new(server.0.path(), MINE, MINE_MODS);
+    for i in 1..=6 {
+        save(&a, &format!("game {i}.scop"), &format!("game {i}"), 1_700_000_000 + i);
+    }
+    save(&a, "game 6.scoc", "script 6", 1_700_000_006);
+    save(&a, "lonely.dds", "picture", 1_700_000_009);
+    save(&a, "game 6.txt", "note", 1_700_000_009);
+    // Nothing goes without being asked for.
+    assert_eq!(a.push().unwrap().saves, 0);
+    assert!(!git(server.0.path(), &["log", "--all", "--name-only", "--format="]).contains("scop"));
+    let pushed = a.push_with(ALL).unwrap();
+    assert_eq!((pushed.saves, pushed.same, pushed.sent_files), (5, false, 7)); // with the settings of MCM
+    let files: Vec<String> = server.files().into_iter().filter_map(|f| Some(f.split_once("/save/")?.1.to_string())).collect();
+    assert_eq!(files, ["game 2.scop", "game 3.scop", "game 4.scop", "game 5.scop", "game 6.scoc", "game 6.scop"]);
+    assert!(a.push_with(ALL).unwrap().same);
+
+    let mut b = Pc::new(server.0.path(), "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n", &[]);
+    save(&b, "GAME 6.scop", "my own game", 1_600_000_000);
+    save(&b, "other name.scop", "game 5", 1_600_000_000);
+    save(&b, "game 4.dds", "my picture", 1_600_000_000);
+    let preview = b.take_with(&me(), ALL).unwrap();
+    let second = |n: &str| format!("{n} - {}", me());
+    assert_eq!(preview.saves, ["game 2".to_string(), "game 3".into(), second("game 4"), second("game 6")]);
+    let (four, six, script) = (format!("{}.scop", second("game 4")), format!("{}.scop", second("game 6")), format!("{}.scoc", second("game 6")));
+    let mut all = pairs(&[("GAME 6.scop", "my own game"), ("game 2.scop", "game 2"), ("game 3.scop", "game 3"), ("game 4.dds", "my picture"),
+        (&four, "game 4"), (&script, "script 6"), (&six, "game 6"), ("other name.scop", "game 5")]);
+    all.sort();
+    assert_eq!(b.saves(), all);
+    let time = fs::metadata(b.game("appdata/savedgames/game 2.scop")).unwrap().modified().unwrap();
+    assert_eq!(time.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(), 1_700_000_002);
+    assert!(b.job(|store, sync, job| sync.plan(&Lines::of(store), &me(), job)).unwrap().preview.nothing);
+
+    // What was played after taking the list stays when the list is taken back.
+    save(&b, "game 2.scop", "played on", 1_800_000_000);
+    b.store.undo().unwrap();
+    assert!(b.saves().contains(&("game 2.scop".into(), "played on".into())));
+
+    // A new PC of the same player has no saves yet: the ones up there stay.
+    let mut fresh = Pc::new(server.0.path(), MINE, MINE_MODS);
+    assert_eq!(fresh.push_with(ALL).unwrap().saves, 5);
+    assert_eq!(server.files().iter().filter(|f| f.contains("/save/")).count(), 6);
+    // Without the wish for saves they leave the folder.
+    assert_eq!(fresh.push().unwrap().saves, 0);
+    assert!(!server.files().iter().any(|f| f.contains("/save/")));
+}
+
+#[test]
+fn settings_of_mcm_replace_the_file_the_game_reads() {
+    let server = Server::new();
+    const FILE: &str = "gamedata/configs/axr_options.ltx";
+    let own = format!("Của riêng/{FILE}");
+    let guns = format!("1- Guns - A/{FILE}");
+    // On both PCs two mods have such a file and another one wins.
+    let mut a = Pc::new(server.0.path(), "+1- Guns - A\r\n+Của riêng\r\n-GAMMA_separator\r\n", &[(&own, b"a loses"), (&guns, b"a wins")]);
+    assert!(a.push_with(ALL).unwrap().mcm);
+    let blob = git(server.0.path(), &["cat-file", "blob", &format!("main:nguoi-choi/{}/mcm.ltx", me())]);
+    assert_eq!(blob, "a wins");
+    let mut b = Pc::new(server.0.path(), "+2- Sounds - B\r\n-1- Guns - A\r\n-GAMMA_separator\r\n",
+        &[(&guns, b"b guns"), (&format!("2- Sounds - B/{FILE}"), b"b sounds")]);
+    // Not wanted: nothing changes.
+    assert!(b.take(&me()).unwrap().mcm);
+    assert_eq!(b.file(&guns).unwrap(), "b guns");
+    b.store.undo().unwrap();
+    // The list switches `1- Guns - A` on, and that is the file the game will read.
+    assert!(b.take_with(&me(), ALL).unwrap().mcm);
+    assert_eq!((b.file(&guns).unwrap(), b.file(&format!("2- Sounds - B/{FILE}")).unwrap()), ("a wins".into(), "b sounds".into()));
+    assert!(b.job(|store, sync, job| sync.plan(&Lines::of(store), &me(), job)).unwrap().preview.nothing);
+    b.store.undo().unwrap();
+    assert_eq!(b.file(&guns).unwrap(), "b guns");
+    b.store.redo().unwrap();
+    assert_eq!(b.file(&guns).unwrap(), "a wins");
+
+    // Settings the game wrote by itself lie in the overwrite folder and win everywhere.
+    put(a.store.inst.overwrite_dir().join(FILE), "a overwrites");
+    a.push_with(ALL).unwrap();
+    let mut c = Pc::new(server.0.path(), "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n", &[]);
+    c.take_with(&me(), ALL).unwrap();
+    assert_eq!(fs::read_to_string(c.store.inst.overwrite_dir().join(FILE)).unwrap(), "a overwrites");
+}
+
+/// The author's page: the releases, their archives, and what was asked for.
+struct Shop {
+    tmp: tempfile::TempDir,
+    address: String,
+    asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+fn seven_zip() -> PathBuf {
+    [r"G:\GAMMA\.Grok's Modpack Installer\resources\7zip\7z.exe", r"C:\Program Files\7-Zip\7z.exe"]
+        .into_iter().map(PathBuf::from).find(|p| p.is_file()).expect("7-Zip")
+}
+
+impl Shop {
+    fn new(releases: &[(&str, &[(&str, &str)])]) -> Self {
+        use sha2::{Digest, Sha256};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut all = Vec::new();
+        for (tag, files) in releases {
+            let dir = tmp.path().join(format!("{tag}-files"));
+            for (path, text) in *files {
+                put(dir.join(path), text);
+            }
+            let name = format!("xrRazom-{tag}-Slim.zip");
+            assert!(Command::new(seven_zip()).args(["a", "-bso0", "-bsp0"]).arg(tmp.path().join(&name)).arg(".").current_dir(&dir).status().unwrap().success());
+            let bytes = fs::read(tmp.path().join(&name)).unwrap();
+            let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+            let release = format!("{{\"tag_name\":\"{tag}\",\"assets\":[{{\"name\":\"big.zip\",\"size\":1}},{{\"name\":\"{name}\",\"size\":{},\"digest\":\"sha256:{sha}\"}}]}}", bytes.len());
+            put(tmp.path().join(tag), &release);
+            all.push(release);
+        }
+        put(tmp.path().join("releases"), format!("[{}]", all.join(",")));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (dir, heard) = (tmp.path().to_path_buf(), asked.clone());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for mut stream in listener.incoming().flatten() {
+                let mut buffer = [0u8; 4096];
+                let count = stream.read(&mut buffer).unwrap_or(0);
+                let text = String::from_utf8_lossy(&buffer[..count]).into_owned();
+                let path = text.split(' ').nth(1).unwrap_or("/").split('?').next().unwrap().to_string();
+                let from = text.lines().find_map(|l| l.strip_prefix("Range: bytes=")?.strip_suffix('-')?.parse::<usize>().ok());
+                heard.lock().unwrap().push(format!("{path}{}", if from.is_some() { " end" } else { "" }));
+                let _ = match fs::read(dir.join(path.rsplit('/').next().unwrap())) {
+                    Ok(bytes) => {
+                        let (code, bytes) = match from { Some(at) => ("206 Partial Content", &bytes[at..]), None => ("200 OK", &bytes[..]) };
+                        write!(stream, "HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).and_then(|()| stream.write_all(bytes))
+                    }
+                    Err(_) => write!(stream, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                };
+            }
+        });
+        Self { tmp, address, asked }
+    }
+    /// How many whole archives were downloaded since the last question.
+    fn downloads(&self) -> usize {
+        std::mem::take(&mut *self.asked.lock().unwrap()).iter().filter(|a| a.ends_with(".zip")).count()
+    }
+}
+
+const NET: &str = "Anomaly/bin/GameNetworkingSockets.dll";
+const EXE: &str = "Anomaly/bin/AnomalyDX11.exe";
+const V1: &[(&str, &str)] = &[(EXE, "exe one"), (NET, "net"), ("Anomaly/bin/old.dll", "old"), ("Anomaly/bin/steam_appid.txt", "111"),
+    ("Anomaly/gamedata/shaders/a.ps", "shader"), ("gamedata/scripts/mod.script", "part of a mod")];
+const V2: &[(&str, &str)] = &[(EXE, "exe two"), (NET, "net"), ("Anomaly/bin/steam_appid.txt", "111"),
+    ("Anomaly/gamedata/shaders/a.ps", "shader"), ("Anomaly/gamedata/shaders/b.ps", "shader b"), ("gamedata/scripts/mod.script", "part of a mod")];
+
+/// Installs a release by hand, as players did so far.
+fn by_hand(pc: &Pc, files: &[(&str, &str)], app_id: &str) {
+    for (path, text) in files {
+        if let Some(path) = path.strip_prefix("Anomaly/") {
+            put(pc.game(path), text);
+        }
+    }
+    put(pc.game("bin/steam_appid.txt"), app_id);
+}
+fn text(path: PathBuf) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+#[test]
+fn the_engine_comes_from_its_author() {
+    let server = Server::new();
+    let shop = Shop::new(&[("v2", V2), ("v1", V1)]);
+    let mut a = Pc::new(server.0.path(), MINE, MINE_MODS);
+    a.shop = shop.address.clone();
+    by_hand(&a, V2, "480\r\n");
+    let pushed = a.push_with(ALL).unwrap();
+    assert_eq!((pushed.xrrazom.as_deref(), pushed.notes.len()), (Some("2"), 0), "{:?}", pushed.notes);
+    assert_eq!(shop.downloads(), 0);
+    let ever = git(server.0.path(), &["log", "--all", "--name-only", "--format="]);
+    assert!(!ever.contains(".exe") && !ever.contains(".dll"), "{ever}");
+    // Known by now, so the author is not asked again.
+    assert!(a.push_with(ALL).unwrap().same);
+    assert!(shop.asked.lock().unwrap().is_empty());
+
+    let clean = "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n";
+    let mut b = Pc::new(server.0.path(), clean, &[]);
+    b.shop = shop.address.clone();
+    by_hand(&b, V1, "111");
+    put(b.game("bin/mine.dll"), "mine");
+    put(b.game("appdata/shaders_cache/x"), "drawn");
+    let preview = b.take(&me()).unwrap();
+    assert_eq!(preview.xrrazom.as_ref().map(|r| (r.version.as_str(), r.files)), Some(("2", 2)));
+    assert_eq!((shop.downloads(), text(b.game("bin/AnomalyDX11.exe")).unwrap()), (0, "exe one".into()));
+    b.store.undo().unwrap();
+
+    b.take_with(&me(), ALL).unwrap();
+    assert_eq!(shop.downloads(), 1);
+    let now = |pc: &Pc| ["bin/AnomalyDX11.exe", "bin/old.dll", "bin/mine.dll", "bin/steam_appid.txt", "gamedata/shaders/a.ps", "gamedata/shaders/b.ps"]
+        .map(|p| text(pc.game(p)).unwrap_or_default());
+    assert_eq!(now(&b), ["exe two", "", "mine", "480", "shader", "shader b"]);
+    assert!(!b.game("appdata/shaders_cache").exists() && !b.game("gamedata/scripts").exists());
+    assert!(b.store.undo_label().unwrap().starts_with(aez_core::sync::RAZOM_LABEL));
+    assert!(b.job(|store, sync, job| sync.plan(&Lines::of(store), &me(), job)).unwrap().preview.nothing);
+    b.store.undo().unwrap();
+    assert_eq!(now(&b), ["exe one", "old", "mine", "111", "shader", ""]);
+    b.store.redo().unwrap();
+    assert_eq!(now(&b), ["exe two", "", "mine", "480", "shader", "shader b"]);
+}
+
+#[test]
+fn no_other_program_gets_in() {
+    let server = Server::new();
+    let shop = Shop::new(&[("v2", V2)]);
+    let mut a = Pc::new(server.0.path(), MINE, MINE_MODS);
+    a.shop = shop.address.clone();
+    // Somebody's own build: said, not sent, and the list goes up all the same.
+    by_hand(&a, V2, "480");
+    put(a.game("bin/AnomalyDX11.exe"), "exe 2.0");
+    let pushed = a.push_with(ALL).unwrap();
+    assert!(pushed.xrrazom.is_none() && pushed.notes.iter().any(|n| n.contains("không giống bản phát hành nào")), "{:?}", pushed.notes);
+    by_hand(&a, V2, "480");
+    assert!(a.push_with(ALL).unwrap().xrrazom.is_some());
+
+    let clean = "+2- Sounds - B\r\n+1- Guns - A\r\n-GAMMA_separator\r\n";
+    let mut b = Pc::new(server.0.path(), clean, &[]);
+    b.shop = shop.address.clone();
+    // The archive on the way is not the one the author published.
+    let zip = shop.tmp.path().join("xrRazom-v2-Slim.zip");
+    let mut bytes = fs::read(&zip).unwrap();
+    let good = bytes.clone();
+    bytes[40] ^= 1;
+    fs::write(&zip, &bytes).unwrap();
+    let before = b.list();
+    let error = b.take_with(&me(), ALL).unwrap_err();
+    assert!(error.message.contains("không đúng bản của tác giả"), "{error}");
+    assert_eq!((b.list(), b.game("bin/AnomalyDX11.exe").exists()), (before, false));
+    fs::write(&zip, &good).unwrap();
+
+    // A list that names other content than the author's page is refused, the mods still come.
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["clone", "-q", "-b", "main", "-c", "core.autocrlf=false", &server.0.path().to_string_lossy(), "."]);
+    let list = dir.path().join(format!("nguoi-choi/{}/list.json", me()));
+    let honest = fs::read_to_string(&list).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&honest).unwrap();
+    for (field, value) in [("sha256", "0".repeat(64)), ("tag", "../../../evil/repo/releases/download/v2".into()), ("file", "x/../evil.zip".into()), ("app_id", "480\n1".into())] {
+        let was = json["xrrazom"][field].clone();
+        assert!(was.is_string(), "{field}");
+        json["xrrazom"][field] = value.into();
+        fs::write(&list, json.to_string()).unwrap();
+        json["xrrazom"][field] = was;
+        git(dir.path(), &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qam", field]);
+        git(dir.path(), &["push", "-q", "origin", "HEAD:main"]);
+        let preview = b.job(|store, sync, job| sync.plan(&Lines::of(store), &me(), job)).unwrap().preview;
+        assert!(preview.xrrazom.is_none() && preview.notes.len() == 1 && !preview.new_mods.is_empty(), "{field}: {preview:?}");
+    }
+    assert!(!shop.asked.lock().unwrap().iter().any(|a| a.contains("evil")));
+}
+
+/// A save goes into the game folder under a name from the internet.
+#[test]
+fn refuses_saves_with_other_names() {
+    for bad in ["run.exe", "deep/x.scop", ".scop"] {
+        let server = Server::new();
+        Pc::new(server.0.path(), MINE, MINE_MODS).push().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["clone", "-q", "-b", "main", "-c", "core.autocrlf=false", &server.0.path().to_string_lossy(), "."]);
+        put(dir.path().join(format!("nguoi-choi/{}/save/{bad}", me())), "x");
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", "x"]);
+        git(dir.path(), &["push", "-q", "origin", "HEAD:main"]);
+        let mut b = Pc::new(server.0.path(), MINE, MINE_MODS);
+        assert!(b.take_with(&me(), ALL).unwrap_err().message.contains("không hợp lệ"), "{bad}");
     }
 }

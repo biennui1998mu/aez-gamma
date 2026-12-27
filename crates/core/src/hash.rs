@@ -69,6 +69,13 @@ impl Wanted {
         let time = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_micros() as u64;
         Some(Self { size: meta.len(), time, path })
     }
+    /// Path, size and time in one line, to notice a change without reading the file.
+    pub fn print(&self) -> String {
+        format!("{} {} {}\n", self.size, self.time, key(&self.path))
+    }
+    pub fn seconds(&self) -> u64 {
+        self.time / 1_000_000
+    }
 }
 
 /// Reading 14 GB takes minutes, so a file with the same size and time is not read again.

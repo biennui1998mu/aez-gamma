@@ -7,11 +7,12 @@ import { Install } from "./Install";
 import { marksOf, rowsOf, stepBefore, type Show } from "./list";
 import { Log, useLog } from "./Log";
 import { ModList, type ListHandle } from "./ModList";
-import { GoneDialog, LeftDialog, TakeDialog, UpdateDialog } from "./Previews";
+import { alongText, EVERYTHING } from "./Along";
+import { GoneDialog, LeftDialog, PushDialog, TakeDialog, UpdateDialog } from "./Previews";
 import { Settings } from "./Settings";
 import { Strip } from "./Strip";
 import { Sync } from "./Sync";
-import type { Finding, GammaUpdate, Left, Line, PackageView, People, Problem, Snapshot, TakePreview } from "./types";
+import type { Extras, Finding, GammaUpdate, Left, Line, PackageView, People, Problem, Snapshot, TakePreview } from "./types";
 import { ago, gammaName, size } from "./words";
 
 type Note = { id: number; text: string; undo?: boolean; bad?: boolean; detail?: string };
@@ -21,7 +22,7 @@ type Ask =
   | { kind: "name"; line: Line | null; before: string | null }
   | { kind: "install"; view: PackageView; problem?: Problem }
   | { kind: "unpack"; file: string }
-  | { kind: "first-push" }
+  | { kind: "push" }
   | { kind: "gone"; names: string[] }
   | { kind: "take"; preview: TakePreview }
   | { kind: "update"; update: GammaUpdate }
@@ -348,31 +349,33 @@ export function App({ api }: { api: Api }) {
     }
   };
 
-  const push = async (dropGone = false) => {
+  const push = async (along: Extras, dropGone = false) => {
     setAsk(null);
     if (!people?.me) {
       const signed = await run("Đăng nhập GitHub", () => api.signIn().then(() => true), () => "Đã đăng nhập.");
       if (!signed) return;
     }
-    const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone), (done) => done.gone.length
+    const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone, along), (done) => done.gone.length
       ? "Chưa đẩy gì."
       : done.same
       ? "GitHub đã có đúng list này, không có gì để đẩy."
-      : `Đã đẩy ${done.mods} mod tự thêm. Lần này gửi ${done.sentFiles} file, ${size(done.sentBytes)}.${done.tooBig.length ? ` ${done.tooBig.length} file quá 100 MB bị bỏ lại.` : ""}`, true);
+      : `Đã đẩy ${done.mods} mod tự thêm. Lần này gửi ${done.sentFiles} file, ${size(done.sentBytes)}.${done.tooBig.length ? ` ${done.tooBig.length} file quá 100 MB bị bỏ lại.` : ""}${done.notes.map((n) => ` ${n}`).join("")}`, true);
+    // The app has it written down; this is the copy on screen.
+    if (done) setSnap((now) => now && { ...now, along });
     if (done?.gone.length) setAsk({ kind: "gone", names: done.gone });
   };
   const askPush = () => {
     const before = people?.players.some((p) => p.name === people.me);
-    if (before) void push();
-    else setAsk({ kind: "first-push" });
+    if (before && snap?.along) void push(snap.along);
+    else setAsk({ kind: "push" });
   };
   const planTake = async (name: string) => {
     const preview = await run(`Xem list của ${name}`, () => api.planList(name), () => "Đã xem xong, chưa đổi gì.");
     if (preview) setAsk({ kind: "take", preview });
   };
-  const take = async (preview: TakePreview) => {
+  const take = async (preview: TakePreview, along: Extras) => {
     setAsk(null);
-    const next = await run(`Lấy list của ${preview.by}`, api.takeList, () => `Danh sách mod giờ giống máy ${preview.by}.`);
+    const next = await run(`Lấy list của ${preview.by}`, () => api.takeList(along), () => `Danh sách mod giờ giống máy ${preview.by}.`);
     if (!next) return;
     setSnap(next);
     setSelected(EMPTY);
@@ -535,7 +538,8 @@ export function App({ api }: { api: Api }) {
         <div className="view" aria-hidden="true"><img src={scene.src} alt="" />{scene.place && <span>{scene.place}</span>}</div>
       )}
       {tab === "sync" && installed ? (
-        <Sync repo={snap.repo} people={people} problem={peopleProblem} locked={waiting} onReload={() => void loadPeople()}
+        <Sync repo={snap.repo} people={people} problem={peopleProblem} locked={waiting}
+          along={mine && snap.along && people?.mayPush !== false ? alongText(snap.along) : null} onAlong={() => setAsk({ kind: "push" })} onReload={() => void loadPeople()}
           onOpen={() => void api.openRepo().catch(fail)} onTake={(name) => void planTake(name)} />
       ) : tab === "log" && installed ? <Log lines={log.lines} /> : tab === "mods" && installed ? (
         <main className="mods">
@@ -612,15 +616,9 @@ export function App({ api }: { api: Api }) {
           locked={waiting} onUpdate={() => void planUpdate()}
           onRepo={(value) => apply(api.setRepo(value)).then((ok) => { if (ok) setPeople(null); return ok; })} />
       )}
-      {ask?.kind === "first-push" && (
-        <Dialog title="Đẩy list lên lần đầu" onClose={() => setAsk(null)}
-          actions={<><button onClick={() => setAsk(null)}>Thôi</button><button className="main" onClick={() => void push()}>Đẩy lên</button></>}>
-          <p>App sẽ đẩy thứ tự mod và toàn bộ file của các mod tự thêm đang bật lên repo {snap.repo}, trong thư mục riêng của bạn. Mod có sẵn trong GAMMA không đẩy lên.</p>
-          <p className="notice">Ai mở được repo đều xem và tải được các mod này. Lần đầu có thể mất khá lâu; dừng giữa chừng thì lần sau đẩy tiếp phần còn lại.</p>
-        </Dialog>
-      )}
-      {ask?.kind === "gone" && <GoneDialog names={ask.names} onClose={() => { setAsk(null); setTab("sync"); }} onPush={() => void push(true)} />}
-      {ask?.kind === "take" && <TakeDialog preview={ask.preview} onClose={() => { setAsk(null); setTab("sync"); }} onTake={() => void take(ask.preview)} />}
+      {ask?.kind === "push" && <PushDialog repo={snap.repo} before={snap.along} first={!mine} onClose={() => setAsk(null)} onPush={(along) => void push(along)} />}
+      {ask?.kind === "gone" && <GoneDialog names={ask.names} onClose={() => { setAsk(null); setTab("sync"); }} onPush={() => void push(snap.along ?? EVERYTHING, true)} />}
+      {ask?.kind === "take" && <TakeDialog preview={ask.preview} before={snap.take} onClose={() => { setAsk(null); setTab("sync"); }} onTake={(along) => void take(ask.preview, along)} />}
       {ask?.kind === "update" && <UpdateDialog update={ask.update} onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdate()} onUpdate={() => void update(ask.update.preview.to)} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (

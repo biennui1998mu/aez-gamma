@@ -13,6 +13,8 @@ export function Sync(props: {
   locked: boolean;
   onReload: () => void;
   onOpen: () => void;
+  along: string | null;
+  onAlong: () => void;
   onTake: (name: string) => void;
 }) {
   const { people, problem } = props;
@@ -21,6 +23,7 @@ export function Sync(props: {
       <div className="tools">
         <p className="quiet">Repo {props.repo}</p>
         <span className="grow" />
+        {props.along && <><p className="quiet">{props.along}</p><button onClick={props.onAlong} disabled={props.locked}>Đổi</button></>}
         <button onClick={props.onReload} disabled={props.locked}><RotateCw size={16} />Tải lại</button>
         <button onClick={props.onOpen}><ExternalLink size={16} />Mở trên GitHub</button>
       </div>
@@ -37,6 +40,7 @@ export function Sync(props: {
 function Person(props: { player: Player; mine: boolean; locked: boolean; onTake: () => void }) {
   const { player } = props;
   const groups = useMemo(() => marksOfText(player.marks), [player.marks]);
+  const more = [player.xrrazom && `xrRazom ${player.xrrazom}`, player.mcm && "cài đặt MCM", player.saves && `${player.saves} save`].filter(Boolean);
   return (
     <section className="person">
       <div>
@@ -46,6 +50,7 @@ function Person(props: { player: Player; mine: boolean; locked: boolean; onTake:
       <div className="person-list">
         <Strip groups={groups} />
         <p className="quiet">{player.on} mod đang bật, {player.own ? `${player.own} mod tự thêm (${size(player.bytes)})` : "không có mod tự thêm"}, {player.gamma ? `GAMMA ${player.gamma}` : "không rõ bản GAMMA"}</p>
+        {more.length > 0 && <p className="quiet">Kèm {more.join(", ")}</p>}
       </div>
       <button disabled={props.locked} onClick={props.onTake}>Lấy list</button>
     </section>
