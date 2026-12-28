@@ -40,11 +40,12 @@
 
 - **Không cần gói `GAMMA RC3.7z`.** Trong đó chỉ có Mod Organizer 2.5.2, ba clone của GAMMA và công cụ. `ModOrganizer.exe`, `usvfs_x64.dll`, `usvfs_proxy_x64.exe` trên GitHub giống từng byte bản của GAMMA. Kho GAMMA giờ không còn thư mục `profiles_files`.
 - **Tải kho GAMMA từng phần:** clone chỉ có tên file (`--depth=1 --filter=blob:none`, dưới 1 MB cho cả ba kho), rồi `git fetch --stdin` 250 file một lần. Đứt mạng chỉ mất phần đang tải. `cat-file --batch-check` với `GIT_NO_LAZY_FETCH=1` cho biết file nào còn thiếu. Mọi lần `write_out` trên clone kiểu này phải gọi `bring` trước.
-- **`meta.ini` ghi sau cùng** trong mỗi mod, nên có nó là mod đã xong. Mất điện thì file ghi trong hai phút cuối có thể rỗng dù có tên: file `.aez\setup\running` còn sót lại thì app làm lại các mod xong trong hai phút cuối.
+- **`meta.ini` ghi sau cùng** trong mỗi mod, nên có nó là mod đã xong. Mất điện thì file ghi trong hai phút cuối có thể rỗng dù có tên: file `.aez\setup\running` còn sót lại thì app làm lại các mod xong trong hai phút cuối, theo giờ ghi trong `ours.txt`.
 - **`profiles\G.A.M.M.A\modlist.txt` ghi cuối cùng,** là dấu "đã cài xong". Chưa có file này thì `Instance::open` từ chối.
 - **Anomaly đang chơi so với bản gốc:** `tools\checksums.md5` có 85 dòng. Trên máy đã chơi, file `db` khớp hết; khác là `fsgame.ltx`, 8 file `bin\AnomalyDX*.exe`, `bin\soft_oal.dll`. Nên chỉ xét các file `db`. GAMMA đặt 201 file vào `gamedata` của game.
 - ModDB chỉ đưa file Anomaly qua trang `/downloads/start/277404`, có Cloudflare, không tải nối được.
-- Máy Windows cần thêm `vcruntime140_1`, `msvcp140`, `concrt140` (Visual C++) và `d3dx9_43`, `d3dx11_43`, `D3DCompiler_43` (DirectX June 2010). Link của Microsoft không có mã cố định, nên app kiểm chữ ký số.
+- Máy Windows cần thêm `vcruntime140_1`, `msvcp140`, `concrt140` (Visual C++) và `d3dx9_43`, `d3dx11_43`, `D3DCompiler_43` (DirectX June 2010). Link của Microsoft không có mã cố định, nên app kiểm chữ ký số. Đã cài thử cả hai trên máy Windows sạch của GitHub (`thu-windows.yml`): máy đó thiếu DirectX, cài xong thì đủ.
+- `GIT_NO_LAZY_FETCH` chỉ có từ Git 2.45. Bản kèm trong GAMMA RC3 là 2.43.
 
 ## Đồng bộ qua GitHub
 

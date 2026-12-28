@@ -145,6 +145,11 @@ Yêu cầu: "Thêm hướng dẫn, link down, setup folder trong aez luôn đư�
 |---|---|
 | đã cài và đang chơi, app tìm thấy hoặc được trỏ tới | dùng luôn, không hỏi, không sửa file |
 | có hai bản GAMMA trên máy | màn đầu, bấm "Đã có GAMMA" để chọn |
+| bấm "Cài từ đầu" nhưng chỗ đó đã có GAMMA cài xong | không cho cài đè, chỉ sang "Đã có GAMMA" |
+| cài GAMMA lần hai lên cùng một Anomaly | file cũ của người chơi cất cạnh bản cất lần trước (`user.ltx-2`), không bao giờ xóa |
+| Git trên máy cũ hơn 2.45 | cài từ đầu thì tải Git riêng; bản GAMMA có sẵn vẫn dùng Git cũ như trước |
+| tắt ngang lúc Git đang tải | app dọn file khóa Git để lại rồi chạy tiếp |
+| phần mềm diệt virus xóa mất file của Anomaly ngay khi giải nén | nói rõ, giữ file nén; bấm lại thì giải nén lại |
 | trỏ vào GAMMA mới giải nén từ RC3, chưa cài mod | nhận ra là chưa cài xong, mời cài nốt vào đúng thư mục đó, dùng lại những gì đã có |
 | đã tải file `Anomaly-1.5.3-Full.2.7z` | chọn file (hoặc kéo vào); đúng sha256 thì dùng, không tải lại, không xóa file của người chơi |
 | đã giải nén Anomaly | chọn thư mục; so các file trong `db` với mã md5 đi kèm bản gốc (khoảng 20 giây) rồi mới dùng |
@@ -161,7 +166,7 @@ Yêu cầu: "Thêm hướng dẫn, link down, setup folder trong aez luôn đư�
 | ba file ModDB liền nhau không tải được | dừng, nói ModDB ngừng trả lời, bấm "Cài tiếp" sau. Không ngồi chờ 15 phút cho từng file trong 384 file |
 | một file ModDB lẻ hỏng, hoặc sai mã | bỏ qua, ghi tên, cài tiếp; mod đó hiện là "đang trống" và nút "Tải lại mod trống" lo sau |
 | đóng cửa sổ ModDB | dừng, giữ những gì đã tải |
-| tắt app, mất điện khi đang giải nén một mod | mod đó làm lại từ đầu, mod đã xong thì giữ |
+| tắt app, mất điện khi đang giải nén một mod | mod đó và các mod xong trong hai phút trước đó làm lại (file có thể rỗng dù có tên), mod khác thì giữ |
 | tắt app khi đang tải Anomaly từ ModDB | 9,7 GB đó tải lại từ đầu (ModDB không cho tải nối qua cửa sổ). Màn cài nói trước điều này |
 | máy sắp ngủ | app giữ máy thức trong lúc có việc dài |
 | có bản app mới khi đang cài | chờ cài xong mới bật popup (luật sẵn có) |
