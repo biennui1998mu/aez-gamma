@@ -45,7 +45,7 @@ Bổ sung 28/12/2026:
 4. Kéo mod đổi thứ tự, đóng mở app và mở MO2 đều thấy thứ tự mới; hoàn tác được.
 5. Xóa nội dung một mod GAMMA trong bản thử: app phát hiện, nói tên mod, bấm Sửa là đủ lại, đúng md5.
 6. Ngắt mạng hoặc tắt app giữa lúc cập nhật: bản đang chơi vẫn nguyên và chơi được; mở lại thì tải tiếp.
-7. Sau khi cập nhật GAMMA: mod tự thêm, thứ tự, MCM và exe xrRazom còn nguyên.
+7. Sau khi cập nhật GAMMA: mod tự thêm, thứ tự, MCM, `user.ltx`, save và exe xrRazom còn nguyên, hoàn tác xong cũng vậy.
 8. Máy bạn chưa có gì: cài app, chọn list của bạn trong repo, bấm một nút, chỉ phải chọn ổ và tick ô xác minh khi ModDB hỏi.
 9. Hai máy lệch config: app nói tên mod lệch và bên nào cần sửa, trước khi vào phòng.
 10. Bấm Đồng bộ lên GitHub: mod tự thêm đang bật và thứ tự lên `main`, chỉ trong thư mục của người bấm. Dừng giữa chừng thì list cũ của người đó vẫn lấy được, lần sau đẩy tiếp phần còn lại.

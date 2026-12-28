@@ -256,6 +256,35 @@ fn an_update_keeps_what_the_player_changed() {
     assert!(!gamma::names(&world.store.inst).unwrap().contains("fresh"));
 }
 
+/// Keys, mouse and graphics of the player. G.A.M.M.A. brings a file of its own for them.
+#[test]
+fn the_settings_of_the_game_are_never_touched() {
+    const THEIRS: &str = "G.A.M.M.A/modpack_patches/appdata/user.ltx";
+    // As G.A.M.M.A. left it, with a new version and with none any more; changed by the player; and not there.
+    for (here, new) in [(Some("theirs 1"), Some("theirs 2")), (Some("theirs 1"), None), (Some("my keys"), Some("theirs 2")), (None, Some("theirs 2"))] {
+        let (mut world, rows) = world();
+        world.commit(DEF, &[(THEIRS, Some("theirs 1"))]);
+        git(&world.root().join(".Grok's Modpack Installer/resources").join(DEF), &["pull", "-q"]);
+        let settings = world.store.inst.game_dir.join("appdata/user.ltx");
+        if let Some(text) = here {
+            put(settings.clone(), text);
+        }
+        world.commit(DEF, &[(THEIRS, new), ("G.A.M.M.A/modpack_patches/bin/x.ini", Some("x2"))]);
+        let list = world.write_rows(&rows);
+        let (preview, _) = world.update(&list).unwrap();
+        let now = || fs::read_to_string(&settings).ok();
+        assert_eq!((preview.files, now().as_deref()), (1, here), "{here:?} {new:?}");
+        assert_eq!(fs::read_to_string(world.store.inst.game_dir.join("bin/x.ini")).unwrap(), "x2");
+
+        // The game has written it anew by the time the update is taken back.
+        put(settings.clone(), "my newest keys");
+        world.store.undo().unwrap();
+        assert_eq!(now().as_deref(), Some("my newest keys"), "{here:?} {new:?}");
+        world.store.redo().unwrap();
+        assert_eq!(now().as_deref(), Some("my newest keys"), "{here:?} {new:?}");
+    }
+}
+
 /// A line put in at the top of the download list gives every mod after it another number.
 #[test]
 fn new_numbers_bring_everything_along() {

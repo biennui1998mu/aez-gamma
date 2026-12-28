@@ -146,6 +146,7 @@ Yêu cầu: "Thêm hướng dẫn, link down, setup folder trong aez luôn đư�
 | đã cài và đang chơi, app tìm thấy hoặc được trỏ tới | dùng luôn, không hỏi, không sửa file |
 | có hai bản GAMMA trên máy | màn đầu, bấm "Đã có GAMMA" để chọn |
 | bấm "Cài từ đầu" nhưng chỗ đó đã có GAMMA cài xong | không cho cài đè, chỉ sang "Đã có GAMMA" |
+| cập nhật GAMMA, xrRazom hoặc app, và hoàn tác các lần đó | không bao giờ đụng tới `appdata\user.ltx` (phím, chuột, đồ họa), dù file còn y như GAMMA để lại, đã sửa, hay đang thiếu. Save cũng vậy |
 | cài GAMMA lần hai lên cùng một Anomaly | file cũ của người chơi cất cạnh bản cất lần trước (`user.ltx-2`), không bao giờ xóa |
 | Git trên máy cũ hơn 2.45 | cài từ đầu thì tải Git riêng; bản GAMMA có sẵn vẫn dùng Git cũ như trước |
 | tắt ngang lúc Git đang tải | app dọn file khóa Git để lại rồi chạy tiếp |

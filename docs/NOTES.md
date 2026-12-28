@@ -32,6 +32,7 @@
 - **Số thứ tự đổi khi nhóm GAMMA chèn một dòng.** Tên thư mục có số, nên app đổi tên thư mục, dời file đè trong clone theo số mới, và bỏ dòng số cũ. Tải hụt mod vừa đổi số thì giữ thư mục số cũ, vẫn bật.
 - 85 dòng ModDB dùng chung 28 file; mỗi file chỉ tải một lần. 12 dòng ghi cùng một địa chỉ giữ chỗ (`/addons/start/222467`), nên không được nhận dạng mod chỉ bằng địa chỉ.
 - `appdata\shaders_cache` xóa sau khi cập nhật và sau khi hoàn tác cập nhật; không nằm trong phần hoàn tác, vì game tạo lại ngay lần mở sau.
+- GAMMA có kèm `modpack_patches/appdata/user.ltx` của họ và thỉnh thoảng đổi nó. App chỉ chép file đó lúc cài từ đầu (file cũ cất vào `.aez\trash\goc`), không chép khi cập nhật. Gói xrRazom chỉ được ghi vào `bin`, `gamedata`, `db`; có thứ khác thì app không nhận.
 - Vài thư mục mod ghi trong danh sách của GAMMA không có trong file nén (tác giả đổi file); bộ cài gốc bỏ qua, app cũng vậy.
 - **ModDB trong cửa sổ app: được.** Trang `/addons/start/<id>` tự tải sau vài giây, thử với 2 mod thật, đúng md5, không hiện ô hỏi người. `curl` vào thẳng trang đó thì bị 403.
 - Mạng chặn ModDB theo tên miền thì app hỏi địa chỉ ở 1.1.1.1 và mở cửa sổ ModDB bằng địa chỉ đó; chặn kiểu khác thì báo bật VPN. **Chưa thử được cảnh bị chặn thật:** lúc làm, mạng ở đây vào thẳng được.

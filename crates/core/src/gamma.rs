@@ -187,6 +187,9 @@ pub fn names(inst: &Instance) -> Result<HashSet<String>> {
     Ok(ModList::parse(&text).shown().map(|e| key(&e.name)).collect())
 }
 
+/// Keys, mouse and graphics of the player, in the game folder. No update touches it.
+const SETTINGS: &str = "/appdata/user.ltx";
+
 /// The files the installed G.A.M.M.A. puts into the game folder, by path in it, in lower case.
 pub fn in_game(inst: &Instance) -> Result<HashSet<String>> {
     let clones = Clones::open(inst)?;
@@ -630,6 +633,14 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
             continue;
         }
         let untouched = is(&sha(old));
+        // Not even one that is still as G.A.M.M.A. left it, or gone: the game writes it all the time,
+        // so taking an update back would take the player's newest settings along.
+        if folder.is_none() && path.ends_with(SETTINGS) {
+            if !untouched && content.is_some() {
+                preview.kept.push(to.to_string());
+            }
+            continue;
+        }
         let shown = to.strip_prefix("mods/").unwrap_or(to).to_string();
         let mine = folder.is_none() || folder.as_ref().is_some_and(|n| is_settings_mod(n));
         if !untouched && content.is_some() && (mine || new.is_none()) {

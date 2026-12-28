@@ -511,6 +511,7 @@ fn the_engine_comes_from_its_author() {
     by_hand(&b, V1, "111");
     gamma_data(&b);
     put(b.game("bin/mine.dll"), "mine");
+    put(b.game("appdata/user.ltx"), "my keys");
     put(b.game("appdata/shaders_cache/x"), "drawn");
     let preview = b.take(&me()).unwrap();
     assert_eq!(preview.xrrazom.as_ref().map(|r| (r.version.as_str(), r.files)), Some(("2", 2)));
@@ -526,8 +527,10 @@ fn the_engine_comes_from_its_author() {
     assert!(!b.game("appdata/shaders_cache").exists() && !b.game("gamedata/scripts").exists());
     assert!(b.store.undo_label().unwrap().starts_with(aez_core::sync::RAZOM_LABEL));
     assert!(b.job(|store, sync, job| sync.plan(&Lines::of(store), &me(), job)).unwrap().preview.nothing);
+    assert_eq!(text(b.game("appdata/user.ltx")).unwrap(), "my keys");
     b.store.undo().unwrap();
     assert_eq!(now(&b), ["exe one", "old", "mine", "111", "shader", ""]);
+    assert_eq!(text(b.game("appdata/user.ltx")).unwrap(), "my keys");
     assert_eq!(text(b.game("bin/kept.dll")).unwrap(), "kept");
     b.store.redo().unwrap();
     assert_eq!(now(&b), ["exe two", "", "mine", "480", "shader", "shader b"]);
