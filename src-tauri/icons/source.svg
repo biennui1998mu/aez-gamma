@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The way in, with an anomaly turning around it. The cut corners are those of the PDA. -->
+  <path d="M40 40H804L984 220V984H220L40 804Z" fill="#1e1c17" stroke="#4a4333" stroke-width="20"/>
+  <g fill="none" stroke="#d8ba8c" stroke-linecap="round">
+    <path d="M512 170A342 342 0 0 1 846 440" stroke-width="54"/>
+    <path d="M808 683A342 342 0 0 1 420 841" stroke-width="54"/>
+    <path d="M216 683A342 342 0 0 1 275 266" stroke-width="54"/>
+  </g>
+  <path d="M400 316L724 512L400 708Z" fill="#ee9b17" stroke="#ee9b17" stroke-width="40" stroke-linejoin="round"/>
+</svg>

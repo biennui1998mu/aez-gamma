@@ -68,6 +68,8 @@ Yêu cầu: "bộ cài cần tích hợp khả năng check + nâng cấp version
 
 **Đúng thứ đã xem trước:** tính lại mà ra một bản xrRazom khác bản người chơi đã đồng ý thì dừng, mời kiểm tra lại.
 
+**Còn mod GAMMA chưa tải được** thì vẫn cập nhật app: link hỏng có thể hỏng mãi, và mở lại app thì màn Chơi vẫn báo số mod đang trống.
+
 **Thứ tự:** GAMMA, rồi xrRazom, rồi app. Tác giả xrRazom dặn cập nhật GAMMA trước (thiếu thì game văng lúc tải), và cập nhật GAMMA có thể đổi file game nên phần xrRazom tính lại ngay trước khi lắp. GAMMA còn mod tải hụt thì vẫn đi tiếp; GAMMA lỗi hẳn hoặc bị dừng thì dừng cả chuỗi. App ở cuối vì phải đóng app.
 
 **GAMMA Launcher:** app đã kiểm đúng nguồn của nó (commit của ba kho và danh sách tải), nên không cần mở nó để cập nhật. Số bản của chính Launcher chỉ có trên trang GAMMA (nhãn `launcher-v8.6` trong README) và file chỉ phát qua Mega, Mediafire, Discord, không kèm mã kiểm. App so số đó với bản trong file exe; có bản mới thì báo và mở trang hướng dẫn, không tự tải.

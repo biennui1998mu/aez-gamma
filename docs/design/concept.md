@@ -83,6 +83,10 @@ App chỉ có nền tối.
 
 Chỉ câu trạng thái ở màn Chơi và tên app viết hoa, vì chữ phun khuôn ngoài đời viết hoa.
 
+## Biểu tượng app
+
+Mũi tên `amber` (đường vào) giữa ba cung `tan` đang xoáy (dị thường), trên tấm `plate` vát hai góc như PDA. Gốc: `src-tauri/icons/source.svg`.
+
 ## Khoảng cách
 
 Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại 24, giữa các khối 16, trong nút 8 × 16. Hàng mod cao 36, hàng nhóm cao 44. Góc: PDA và hộp thoại vát 20, nút chính vát 12 ở dưới phải, còn lại bo 2.

@@ -57,6 +57,24 @@
 - Hoàn tác dừng lại, không đổi gì, nếu thiếu một file nó cần (ví dụ phần mềm diệt virus đã cách ly một exe). App nói tên file thiếu.
 - App 0.2.0 vẫn lấy được list có phần đi kèm: nó bỏ qua phần không biết.
 
+## Cập nhật từ một chỗ (từ 0.4.0)
+
+Luật quyết định nằm ở `PLANNING.md`, mục "Cập nhật mọi thứ từ một chỗ".
+
+- **GAMMA Launcher:** app đã hỏi đúng những nguồn mà launcher đó hỏi. Bản mới của chính launcher thì app chỉ báo và mở trang: file của nó chỉ phát qua Mega, Mediafire, Discord, không có mã kiểm, nên không tự tải.
+- **xrRazom 1.6** thêm "Grass fix for GAMMA": tác giả dặn phải cập nhật GAMMA trước, nếu không game văng lúc tải. App luôn làm GAMMA trước xrRazom.
+- **Mod tự thêm không kiểm được bản mới:** 30 trong 34 mod không ghi tải từ đâu. Chúng đi theo list.
+- **GitHub cho mỗi địa chỉ mạng hỏi 60 lần một giờ.** Mỗi lần mở app tốn 1 lần, xem kỹ tốn thêm vài lần. Hết lượt thì app nói rõ và chờ. Diễn tập nhiều lần liên tiếp cũng hết lượt.
+- **App tự cập nhật:** app đọc `app/app.json` và `app/app.json.sig` trong repo chung. Chữ ký phải khớp khóa công khai trong `crates/core/src/app.rs`, số bản phải cao hơn, bộ cài phải đúng sha256. Đây là **ngoại lệ duy nhất** của luật "không đưa chương trình qua repo"; người có quyền ghi repo mà không có khóa thì chỉ chặn được cập nhật, không đưa được file lạ vào.
+- **Khóa ký** chỉ nằm trên máy của người phát hành, không lên Git. Mất khóa thì mọi người phải cài tay một lần; lộ khóa thì người khác ký được bản giả.
+- **Phát hành một bản:** tăng version (`Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json`), `npx tauri build`, viết vài dòng "có gì mới" vào một file chữ, rồi `node scripts/publish-app.mjs --notes <file>` để xem trước, thêm `--send` để đẩy. Chỉ đẩy khi anh Sơn đồng ý.
+- App 0.3.0 trở xuống không biết tự cập nhật: mọi người cài tay 0.4.0 một lần.
+
+## Cảnh sống (từ 0.4.0)
+
+- Đo trên máy anh Sơn, app đóng gói, cửa sổ 1120 × 740: màn Chơi đang được chọn 0,7% GPU và 10% một nhân CPU; mở PDA hoặc chuyển sang cửa sổ khác thì 0%.
+- Pane trình duyệt đang ẩn thì hoạt ảnh đứng giữa chừng, chụp ra ảnh tối. Chụp bằng Edge `--headless=new` với `Emulation.setFocusEmulationEnabled`, hoặc app thật qua cổng gỡ lỗi.
+
 ## Kết quả giai đoạn 0 (26/12/2026)
 
 1. **Nạp mod bằng usvfs từ Rust: được.** Nạp 624 mod thật rồi mở chương trình thử (`crates/probe`) hết 2,1 giây, Kaspersky đang chạy trên máy anh Sơn không chặn. File game ghi ra rơi vào `overwrite` và `appdata`, giống MO2. **Mở game thật bằng app: được** (anh Sơn cho phép, 26/12/2026): vào menu chính GAMMA 0.9.5.1 với xrRazom v1.5, `FS: 116798 files cached 73 archives`, không lỗi nặng, thoát sạch, `modlist.txt` không đổi. Log qua MO2 lúc 22:21 ngày 25/12 là 111.698 file; phần tăng đến từ GIMP 461, SSS 190, Atmospherics 290 cài lại sau đó. Chưa chơi vào màn, chưa thử co-op.
@@ -67,7 +85,7 @@
 
 ## Cách kiểm app
 
-- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered`, `?signedout`, `?uninvited`, `?nobody`, `?offline`, `?blocked`, `?left`, `?slow` vào địa chỉ. Ảnh nền giả ở `sandbox/scene0.jpg`, tạo bằng test `views` trong `crates/core/tests/real.rs`. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
+- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered`, `?signedout`, `?uninvited`, `?nobody`, `?offline`, `?blocked`, `?left`, `?slow`, `?fresh`, `?newapp`, `?unsure`, `?noscene` vào địa chỉ. Ảnh nền giả ở `sandbox/scene0.jpg`, tạo bằng test `views` trong `crates/core/tests/real.rs`. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
 - App thật: đặt `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` rồi điều khiển qua cổng đó. Thư mục đang chọn nằm ở `%APPDATA%\vn.anhemzone.launcher\settings.json`; trỏ nó vào bản GAMMA giả khi thử thao tác ghi. Thêm `repo` (thư mục của một repo git trần) và `list` (file danh sách tải) để thử đồng bộ và cập nhật mà không đụng GitHub.
 - `crates/probe` chép thành `bin\AnomalyDX11AVX.exe` thì đóng vai game, tự chạy 14 giây và ghi `report.txt`.
 
@@ -85,7 +103,7 @@
 ## Quy tắc riêng
 
 - `G:\Anomaly`, `G:\GAMMA`, `G:\Download` chỉ đọc cho tới khi anh Sơn cho phép.
-- Không push mã của app, không tạo repo GitHub khi anh Sơn chưa đồng ý. Đẩy mod và list lên `biennui1998mu/gamma-mods` thì anh Sơn đã đồng ý (26/12/2026).
+- Mã của app ở `biennui1998mu/aez-gamma`, nhánh `main`, công khai (anh Sơn cho đẩy, 28/12/2026). Không đưa khóa, email thật hay file của game vào đó. Đẩy mod và list lên `biennui1998mu/gamma-mods` thì anh Sơn đã đồng ý (26/12/2026).
 
 ## So config với máy host (26/12/2026)
 

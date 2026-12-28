@@ -484,11 +484,7 @@ pub async fn updates_run(app: AppHandle, wanted: Wanted) -> Result<Updated> {
             if !on {
                 continue;
             }
-            if what == APP && !left.is_empty() {
-                let error = Error::new("để lần sau, vì còn mod GAMMA chưa tải được. Bấm Cập nhật lần nữa.");
-                failed = Some(Trouble { what, error });
-                break;
-            }
+            // Mods that could not be fetched do not hold this up: the first screen names them after the restart.
             let result = job.check().and_then(|()| match what {
                 GAMMA => update_gamma(app, state, inst, job).map(|l| left = l),
                 XRRAZOM => update_xrrazom(state, inst, job),

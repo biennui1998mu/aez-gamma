@@ -32,6 +32,15 @@ pub fn end_of(url: &str, size: u64, count: u64) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+/// GitHub answers an address only so often in an hour, and many homes can share one address.
+fn refusal(answer: &str) -> &'static str {
+    if answer.contains("rate limit") {
+        "GitHub chỉ cho mỗi mạng hỏi một số lần trong một giờ, và mạng này vừa hết lượt. Chờ tối đa một giờ rồi thử lại."
+    } else {
+        "Không lấy được dữ liệu từ mạng."
+    }
+}
+
 /// Asks for a page of an API. The token goes in on the side, where no list of programs shows it.
 pub fn get(url: &str, token: Option<&str>) -> Result<String> {
     let mut command = curl();
@@ -45,7 +54,7 @@ pub fn get(url: &str, token: Option<&str>) -> Result<String> {
     }
     let out = child.wait_with_output().explain("curl dừng giữa chừng.")?;
     if !out.status.success() {
-        return Err(Error::with("Không lấy được dữ liệu từ mạng.", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(Error::with(refusal(&String::from_utf8_lossy(&out.stdout)), String::from_utf8_lossy(&out.stderr).trim()));
     }
     String::from_utf8(out.stdout).explain("Dữ liệu tải về không đọc được.")
 }
@@ -118,4 +127,15 @@ pub fn download(url: &str, to: &Path, job: &Job) -> Result<()> {
         }
     }
     Err(Error::with(format!("Không tải được {url}."), last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_used_up_allowance_is_called_that() {
+        assert!(refusal(r#"{"message":"API rate limit exceeded for 1.2.3.4."}"#).contains("một giờ"));
+        assert!(!refusal(r#"{"message":"Not Found"}"#).contains("một giờ"));
+    }
 }

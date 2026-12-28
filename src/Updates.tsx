@@ -69,7 +69,7 @@ export function UpdatesDialog(props: {
             : x.unsure ? `Bản ${x.old} trên máy không còn trên trang của tác giả, nên app không biết nó cũ hay mới hơn ${x.version}.`
             : x.old === x.version ? `File game đã là bản ${x.version}, nhưng mod đi kèm còn cũ hoặc thiếu file.`
             : `Từ bản ${x.old} lên ${x.version}.`} />
-        <p className="names-plain">{x.files > 0 ? `Thay ${x.files} file trong thư mục game và mod ${bare(x.modName)}` : `Thay mod ${bare(x.modName)}`}</p>
+        <p className="names-plain">{x.fresh ? `Thêm ${x.files} file vào thư mục game và mod ${bare(x.modName)}` : x.files > 0 ? `Thay ${x.files} file trong thư mục game và mod ${bare(x.modName)}` : `Thay mod ${bare(x.modName)}`}</p>
         <Names names={x.edited}>{x.edited.length} file bạn đã sửa trong mod sẽ trở về bản của tác giả</Names>
         {x.over.map((o) => <Names key={o.name} names={o.files}>Mod {bare(o.name)} đang đè {o.files.length} file của bản mới</Names>)}
         {on.xrrazom && <>
@@ -93,7 +93,7 @@ export function UpdatesDialog(props: {
         <div key={t.what} className="notice bad">Chưa kiểm tra được {LABELS[t.what]}: {t.error.message}
           {t.error.detail && <details><summary>Chi tiết</summary>{t.error.detail}</details>}</div>
       ))}
-      {fine && <p className="quiet">{fine}{some ? " đã mới nhất." : "."}</p>}
+      {fine && <p className="quiet">{fine[0]!.toUpperCase() + fine.slice(1)}{some ? " đã mới nhất." : "."}</p>}
     </Dialog>
   );
 }
