@@ -939,7 +939,9 @@ pub fn clear_shaders(inst: &Instance) {
     let _ = fs::remove_dir_all(inst.game_dir.join("appdata/shaders_cache"));
 }
 
-/// Unpacks an archive and keeps the folders the list asks for, the later over the earlier.
+/// Unpacks an archive and keeps the folders the list asks for, the later over the earlier. The G.A.M.M.A.
+/// Launcher moves a folder away with all that is in it, so it never finds a later one that lay inside.
+/// Whether the authors know or not: everybody plays with that, and co-op wants the same files.
 pub fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Row, job: &Job) -> Result<()> {
     let _ = fs::remove_dir_all(work);
     let items = seven.items(archive)?;
@@ -948,16 +950,21 @@ pub fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Ro
     seven.unpack(archive, &items, work, job.stop, &|_| {})?;
     // What the archive has at its top always comes along.
     pick(work, to)?;
+    let mut taken: Vec<PathBuf> = Vec::new();
     for dir in row.dirs.iter().filter(|_| !nothing) {
         let Some(from) = safe_path(dir).map(|d| work.join(d)) else {
             return Err(Error::with("Danh sách GAMMA ghi thư mục không hợp lệ cho mod này.", dir));
         };
+        if taken.iter().any(|t| from != *t && from.starts_with(t)) {
+            continue;
+        }
         if !from.is_dir() {
             // Common in the real list, whose authors rarely follow a change of the archive.
             job.say(format!("{}: trong file không có thư mục {dir}, bỏ qua", row.title));
             continue;
         }
         if from.join("gamedata").is_dir() { pick(&from, to)? } else { pour(&from, &to.join("gamedata"))? }
+        taken.push(from);
     }
     fs::create_dir_all(to).explain("Không tạo được thư mục tạm.")?;
     let name = archive.file_name().unwrap_or_default().to_string_lossy();

@@ -46,6 +46,7 @@
 - **File chữ trong kho GAMMA là LF, GAMMA Launcher ghi ra CRLF** (Git `autocrlf=true`). App tự đổi theo đúng luật của Git (`hash::for_windows`), để config giống từng byte với người cài bằng GAMMA Launcher.
 - **`bin\dxgi.dll`, `bin\d3d9.dll` (ReShade) có trong kho nhưng app không đặt vào game:** GAMMA Launcher xóa hai file này, máy anh Sơn cũng không có.
 - **`mods.txt` thật có dòng lạ:** ba dòng ghi thư mục bắt đầu bằng `\` (207, 282, 340), một dòng dùng dấu cách thay tab trước mã md5 (282). Mod 456 "FDDA Redone Fixes" là file nén chỉ có thư mục rỗng (147 byte), GAMMA để tắt; app coi là đã cài, không báo thiếu.
+- **Dòng ghi cả thư mục cha lẫn thư mục con bên trong** (140, 145, 207, 277, 356, 188, 423, 491): GAMMA Launcher chuyển cả thư mục cha đi nên không còn thấy thư mục con, bản vá trong đó không được cài. App làm y như vậy. Đã đối chiếu với bản GAMMA Launcher cài ngày 25/12/2026.
 - ModDB chỉ đưa file Anomaly qua trang `/downloads/start/277404`, có Cloudflare, không tải nối được.
 - Máy Windows cần thêm `vcruntime140_1`, `msvcp140`, `concrt140` (Visual C++) và `d3dx9_43`, `d3dx11_43`, `D3DCompiler_43` (DirectX June 2010). Link của Microsoft không có mã cố định, nên app kiểm chữ ký số. Đã cài thử cả hai trên máy Windows sạch của GitHub (`thu-windows.yml`): máy đó thiếu DirectX, cài xong thì đủ.
 - `GIT_NO_LAZY_FETCH` chỉ có từ Git 2.45. Bản kèm trong GAMMA RC3 là 2.43.

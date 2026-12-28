@@ -54,10 +54,12 @@ impl World {
             ("db/levels.db0", DB), ("tools/checksums.md5", &sums), ("appdata/user.ltx.update", ""),
         ]);
         let mods: Vec<String> = [(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e")].iter().map(|(id, letter)| {
-            let file = world_pack(&format!("{id}.zip"), &[(&format!("Main/gamedata/{letter}.ltx"), letter), ("Main/gamedata/over.ltx", "archive")]);
+            let file = world_pack(&format!("{id}.zip"), &[(&format!("Main/gamedata/{letter}.ltx"), letter), ("Main/gamedata/over.ltx", "archive"), ("Main/patch/gamedata/over.ltx", "patch")]);
             // The real list has lines that begin the folder with a slash.
             let slash = if *id == 3 { "\\" } else { "" };
-            format!("https://www.moddb.com/addons/start/{id}\t{slash}Main\t - X\t {}\thttps://p/{id}\t{id}.zip\t{:x}", letter.to_uppercase(), md5::compute(fs::read(file).unwrap()))
+            // And lines with a folder inside the one before it, which the G.A.M.M.A. Launcher never installs.
+            let inside = if *id == 4 { ":Main\\patch" } else { "" };
+            format!("https://www.moddb.com/addons/start/{id}\t{slash}Main{inside}\t - X\t {}\thttps://p/{id}\t{id}.zip\t{:x}", letter.to_uppercase(), md5::compute(fs::read(file).unwrap()))
         }).collect();
         // Its author took the mod back and left an archive with an empty folder.
         fs::create_dir_all(at("src/6.zip/Gone/gamedata")).unwrap();
@@ -179,6 +181,7 @@ fn from_nothing_to_ready() {
     assert_eq!(world.root("mods/2- A - X/gamedata/a.ltx").as_deref(), Some("a"));
     assert_eq!(world.root("mods/2- A - X/gamedata/over.ltx").as_deref(), Some("GAMMA's"), "G.A.M.M.A. lies over the archive");
     assert_eq!(world.root("mods/3- B - X/gamedata/over.ltx").as_deref(), Some("archive"));
+    assert_eq!(world.root("mods/5- D - X/gamedata/over.ltx").as_deref(), Some("archive"), "as with the G.A.M.M.A. Launcher");
     assert_eq!(world.root("mods/Big mod/gamedata/big.ltx").as_deref(), Some("big"));
     assert_eq!(world.game("bin/AnomalyDX11AVX.exe").as_deref(), Some("GAMMA's exe"));
     assert_eq!(world.game(".aez/trash/goc/bin/AnomalyDX11AVX.exe").as_deref(), Some("stock exe"));
