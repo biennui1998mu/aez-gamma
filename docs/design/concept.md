@@ -1,87 +1,120 @@
-# Concept giao diện: bức tường sơn hai màu
+# Concept giao diện: đứng trước Zone, tay cầm PDA
 
-Hành lang các tòa nhà Liên Xô cũ trong Zone luôn sơn hai màu: nửa dưới sơn dầu xanh, nửa trên để vôi, giữa có một vạch kẻ. App dùng đúng bức tường đó. **Phần sơn** là chỗ hành động và trạng thái (nút Chơi). **Phần vôi** là chỗ nội dung (danh sách mod). Vạch sơn là thứ duy nhất di chuyển lớn.
+Cả cửa sổ là **một cảnh trong Zone, đang sống**: sương trôi, tro bay, và một cái bẫy dị thường xoáy giữa đường. Người chơi đứng ở rìa, bấm Chơi là đi vào. Mọi việc khác (mod, đồng bộ, nhật ký) làm trên **PDA**: một tấm máy đưa lên trước mặt, cảnh phía sau mờ đi.
 
-Người dùng chính là người không rành máy, mở app để chơi. Vì vậy mỗi lúc chỉ có một nút nổi bật, và câu chữ nói bằng lời thường.
+Bạo tay ở đúng một chỗ: cảnh sống. PDA, chữ và nút giữ yên lặng, gọn. Người dùng chính không rành máy, nên mỗi lúc chỉ một nút nổi bật, câu chữ là lời thường.
+
+Chất liệu lấy từ chính bản game của người chơi: ảnh là màn hình chờ (khổ 3:1), màu chữ là `ui_6`, `ui_7`, `ui_8` trong `color_defs.xml`.
 
 ## Bố cục
 
-Bốn màn: **Chơi**, **Mod**, **Đồng bộ**, **Nhật ký**. Phần sơn luôn là chỗ hành động của màn đang mở, nên mỗi màn đúng một nút vàng, luôn ở cùng một chỗ.
+Bốn màn: **Chơi**, **Mod**, **Đồng bộ**, **Nhật ký**. Mỗi màn đúng một nút hổ phách.
 
-- **Màn Chơi:** nửa trên là cửa sổ nhìn ra Zone, nửa dưới (54%) là phần sơn có tên trạng thái, dải mod và nút Chơi. Khung cảnh lấy từ màn hình chờ trong chính bản game của người chơi, mỗi lần mở app một cảnh khác, ghi tên nơi đó ở góc phải. Máy không có ảnh thì để tường vôi trơn. Ảnh chỉ có ở màn này.
-- **Màn Mod:** phần sơn hạ xuống thành thanh đáy 96 px, vẫn giữ trạng thái, dải mod, nút Chơi. Danh sách chiếm phần trên.
-- **Màn Đồng bộ:** phần trên là list của từng người, mỗi người một hàng có dải mod của họ, nhìn là so được với mình. Thanh sơn nói về list của mình, nút vàng là "Đồng bộ lên GitHub". Dòng đầu màn ghi đang đẩy kèm gì (xrRazom, cài đặt MCM, save), có nút phụ "Đổi".
-- **Màn Nhật ký:** phần trên là chữ chạy của các chương trình (git, curl, 7-Zip), đúng như chúng in ra. Thanh sơn nói đang làm tới đâu, vạch kẻ trên cùng đầy dần, có nút Dừng.
+```
+Chơi                                       Mod, Đồng bộ, Nhật ký
+┌──────────────────────────────────┐       ┌──────────────────────────────────┐
+│ ANH EM ZONE  Chơi Mod …     ↶ ↷ ⚙│       │ ANH EM ZONE  Chơi Mod …     ↶ ↷ ⚙│
+│                                  │       │ ┌──────────────────────────────╲ │
+│            cảnh sống      (xoáy) │       │ │ nội dung                      │ │
+│                                  │       │ │                               │ │
+│ SẴN SÀNG VÀO ZONE                │       │ ├───────────────────────────────┤ │
+│ 702 mod đang bật…                │       │ │ trạng thái   dải mod   [nút]  │ │
+│ ▏▏▏▏▏▏▏▏ dải mod ▏▏▏▏▏▏▏▏▏▏▏▏▏▏▏ │       │ ╲───────────────────────────────┘ │
+│ [ Chơi ] [Cập nhật]  bản, nơi đó │       │        cảnh, mờ và tối            │
+└──────────────────────────────────┘       └──────────────────────────────────┘
+```
+
+- **Màn Chơi:** cảnh tràn kín. Góc dưới trái: câu trạng thái thật to, dòng phụ, dải mod, nút Chơi. Góc dưới phải: tên nơi trong cảnh và các bản đang dùng. Mỗi lần mở app một cảnh khác. Máy không có ảnh thì chỉ còn sương trên nền tối.
+- **PDA:** một tấm có hai góc vát (trên phải, dưới trái), cách mép cửa sổ 24 px nên vẫn thấy Zone xung quanh. Đáy PDA là **thanh máy** cao 88: trạng thái, dải mod (màn Mod), nút của màn đó, luôn cùng một chỗ.
+- **Màn Đồng bộ:** list của từng người, mỗi người một hàng có dải mod của họ. Dòng đầu ghi đang đẩy kèm gì, có nút phụ "Đổi".
+- **Màn Nhật ký:** chữ chạy của git, curl, 7-Zip, đúng như chúng in ra.
 - Việc dài bắt đầu thì app tự chuyển sang Nhật ký. Chuyển đi chỗ khác được; khi đó phần trăm hiện ngay trên thẻ Nhật ký.
-- **Kéo file vào:** phần sơn dâng lên gần kín cửa sổ, hiện "Thả ra để cài".
-- Cửa sổ 1120 × 740, nhỏ nhất 820 × 560. Hẹp hơn 1000 px thì bảng chi tiết đè lên danh sách thay vì đứng cạnh.
+- **Kéo file vào:** PDA lùi đi, dị thường dời ra giữa và mạnh lên, hiện "Thả ra để cài". Ở màn nào cũng vậy.
+- Cửa sổ 1120 × 740, nhỏ nhất 820 × 560. Hẹp hơn 1000 px thì lề PDA còn 12 và bảng chi tiết đè lên danh sách.
 
-## Dải mod (chi tiết riêng của app)
+## Cảnh sống (chi tiết đáng nhớ của app)
 
-Mỗi mod là một vạch đứng, theo đúng thứ tự trong danh sách, trái là nạp trước, phải là nạp sau và thắng. Các nhóm cách nhau 4 px, mod tự thêm sáng hơn mod của GAMMA để thấy ngay phần mình đã cài. Ít mod thì mỗi vạch rộng tối đa 12 px, không phình thành khối. Đang bật thì sáng, tắt thì mờ, trống hoặc thiếu thì đỏ gỉ và cao hết dải. Rê chuột hiện tên, bấm thì nhảy tới mod đó. Không vẽ vạch nào không ứng với một mod.
+Vẽ bằng một shader WebGL trên ảnh. Mỗi chuyển động ứng với một điều có thật:
+
+| Điều gì | Cảnh làm gì |
+|---|---|
+| App đang mở trước mặt | sương trôi chậm, tro bay, camera lia rất nhẹ theo con trỏ; gần đi nhanh hơn xa |
+| Rê vào nút Chơi | dị thường xoáy mạnh lên |
+| Bấm vào cảnh | **ném một con bu lông**: vòng sóng lan ra; trúng dị thường thì nó phóng điện |
+| Có việc đang chạy | dị thường sáng nhịp chậm |
+| Kéo file vào | dị thường ra giữa, hút |
+| Game đang chạy | **phát xạ**: một làn sóng đỏ lan từ nút Chơi ra cả bầu trời, rồi đứng yên. Thoát game thì trời trở lại |
+
+Cảnh **ngừng vẽ** khi cửa sổ không được chọn, khi PDA đang mở, và khi game đang chạy, để không lấy sức máy của game. Tối đa 30 khung một giây. Không có WebGL thì hiện ảnh đứng yên. `prefers-reduced-motion`: một khung đứng yên.
+
+## Dải mod
+
+Mỗi mod là một vạch đứng, theo đúng thứ tự trong danh sách, trái là nạp trước, phải là nạp sau và thắng. Các nhóm cách nhau 4 px, mod tự thêm sáng hơn mod của GAMMA. Mỗi vạch rộng tối đa 12 px. Đang bật thì sáng, tắt thì mờ, mod tự thêm cao hết dải; trống hoặc thiếu thì đỏ và cao hết dải. Rê chuột hiện tên, bấm thì nhảy tới mod đó. Cao 48 ở màn Chơi, 36 ở thanh máy, 28 ở hàng người chơi. Không vẽ vạch nào không ứng với một mod.
 
 ## Màu
 
 | Token | Giá trị | Dùng cho |
 |---|---|---|
-| `lime` | `#1c211f` | phần vôi, nền chính (ban đêm) |
-| `lime-2` | `#252b28` | hàng đang rê, ô nhập, hộp thoại |
-| `line` | `#38413d` | đường kẻ, viền ô |
-| `paint` | `#24493f` | phần sơn |
-| `paint-2` | `#2f5c50` | nền nút phụ trên phần sơn, hàng đang chọn |
-| `stripe` | `#101513` | vạch kẻ giữa hai phần |
-| `bone` | `#ebe5d6` | chữ chính |
-| `ash` | `#a3aca6` | chữ phụ |
-| `sign` | `#f4c430` | vàng biển báo: **chỉ** nút chính và viền focus |
-| `rust` | `#e8704f` | lỗi, mod trống |
-| `moss` | `#8fc7a6` | chỉ dòng "xong" trong nhật ký |
+| `soot` | `#12110e` | nền sau cùng, chữ trên nút chính, nền nhật ký |
+| `plate` | `#1e1c17` | mặt PDA, hộp thoại |
+| `plate-2` | `#2b2820` | hàng đang rê, ô nhập, nút phụ |
+| `plate-3` | `#40392b` | hàng đang chọn, nút phụ đang rê |
+| `seam` | `#4a4333` | viền PDA, đường kẻ |
+| `bone` | `#f0e6d2` | chữ chính |
+| `tan` | `#d8ba8c` | tiêu đề, tên nhóm, thẻ đang mở (`ui_8` của game) |
+| `ash` | `#a89e8b` | chữ phụ |
+| `amber` | `#ee9b17` | **chỉ** nút chính, viền focus, vạch tiến độ (`ui_7` của game) |
+| `rust` | `#f0684a` | lỗi, mod trống |
+| `moss` | `#a3bd7c` | chỉ dòng "xong" trong nhật ký |
 
 App chỉ có nền tối.
 
 ## Chữ
 
-Bahnschrift (có sẵn trong Windows, đủ dấu tiếng Việt), dự phòng Segoe UI. Số dùng `tabular-nums`.
+**Big Shoulders Stencil** (OFL, đóng kèm app, đủ dấu tiếng Việt) cho chữ phun sơn: chữ khuôn như trên cửa hầm và thùng đạn. Chỉ dùng ở cỡ lớn: câu trạng thái, nút Chơi, "Thả ra để cài", và tên app. **Big Shoulders** (cùng nhà, nét liền) cho tiêu đề và nút chính ở cỡ nhỏ hơn, vì nét cắt làm khó đọc dấu tiếng Việt. **Bahnschrift** (có sẵn trong Windows) cho mọi chữ còn lại, dự phòng Segoe UI. Số dùng `tabular-nums`.
 
 | Cỡ | Dùng cho |
 |---|---|
-| 44 / 600, `wdth 85` | câu trạng thái ở màn Chơi |
-| 22 / 600 | tiêu đề hộp thoại, trạng thái ở thanh đáy |
+| 104 / 800 khuôn, viết hoa; câu dài hơn 20 chữ cái thì 68; cửa sổ thấp thì nhỏ theo | câu trạng thái ở màn Chơi |
+| 34 / 800 khuôn | nút Chơi |
+| 26 / 750 nét liền (nút 23 / 800) | tiêu đề hộp thoại, trạng thái ở thanh máy, nút chính ở thanh máy |
 | 15 / 400 | chữ thường, tên mod |
 | 13 / 400 | chữ phụ, tác giả, số đếm |
 
-Không viết hoa cả câu.
+Chỉ câu trạng thái ở màn Chơi và tên app viết hoa, vì chữ phun khuôn ngoài đời viết hoa.
 
 ## Khoảng cách
 
-Bội số của 4. Lề cửa sổ 24, lề hộp thoại 24, giữa các khối 16, trong nút 8 × 16. Hàng mod cao 36, hàng nhóm cao 44. Góc bo 4 cho ô và nút, 8 cho hộp thoại.
+Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại 24, giữa các khối 16, trong nút 8 × 16. Hàng mod cao 36, hàng nhóm cao 44. Góc: PDA và hộp thoại vát 20, nút chính vát 12 ở dưới phải, còn lại bo 2.
 
 ## Mẫu dùng lại (mỗi thứ đúng một mẫu)
 
 | Thứ | Mẫu |
 |---|---|
-| Nút chính | nền `sign`, chữ `stripe`. Mỗi màn một nút |
-| Nút phụ | nền `paint-2` hoặc trong suốt có viền `line`, chữ `bone` |
+| Nút chính | nền `amber`, chữ `soot` khuôn, một góc vát. Mỗi màn một nút |
+| Nút phụ | nền `plate-2`, viền `seam`, chữ `bone`; trên cảnh thì nền `soot` 70% |
 | Nút hình | ô 32 × 32, hình 18, luôn có nhãn khi rê chuột |
 | Bật/tắt mod | ô vuông 18, bật thì đầy `bone` và có dấu tích |
 | Hàng | chữ trái, số đếm phải, cắt bằng … |
-| Chờ | vạch sơn dưới hộp thoại đầy dần theo phần trăm thật; không biết phần trăm thì chỉ ghi chữ |
-| Việc dài | vạch kẻ `stripe` trên phần sơn đầy dần bằng màu `bone`, theo số thật; chưa biết tổng thì không vẽ |
+| Chờ | vạch `amber` dưới hộp thoại đầy dần theo phần trăm thật; không biết phần trăm thì chỉ ghi chữ |
+| Việc dài | vạch 3 px trên thanh máy (ở màn Chơi: trên dải mod) đầy dần bằng `amber`, theo số thật; chưa biết tổng thì không vẽ |
 | Hàng của người chơi | cao 92: tên 15/600, dòng chữ phụ 13, dải mod cao 28, nút phụ "Lấy list" bên phải |
-| Nhật ký | chữ Cascadia Mono 13 (đây là chữ của chương trình, cần thẳng cột), nền `stripe`. Lệnh màu `bone`, lời chương trình `ash`, xong `#8fc7a6`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
-| Có bản mới | câu ở phần cảnh màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |
+| Nhật ký | chữ Cascadia Mono 13 (đây là chữ của chương trình, cần thẳng cột), nền `soot`. Lệnh màu `bone`, lời chương trình `ash`, xong `moss`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
+| Có bản mới | góc dưới phải màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |
 | Chọn thứ cập nhật | một hộp thoại cho cả GAMMA, xrRazom và app: mỗi thứ một hàng công tắc (mẫu Phần đi kèm), dưới hàng là chi tiết mở ra được. Chỉ hiện thứ có bản mới; các thứ còn lại gom vào một dòng chữ phụ "… đã mới nhất". Thứ chưa cài (xrRazom) thì công tắc để tắt |
 | Phiên bản đang dùng | một hàng trong Cài đặt ghi cả ba bản, một nút "Kiểm tra" |
 | Phần đi kèm | hàng có công tắc, đúng mẫu công tắc trong Cài đặt: tên 15/600, dòng chữ phụ nói chuyện gì sẽ xảy ra. Dùng cả khi đẩy lên và khi lấy về; chỉ hiện phần thật sự có |
-| Báo kết quả | một dòng nổi ngay trên phần sơn, tự ẩn sau 6 giây, có nút Hoàn tác nếu lùi được |
+| Báo kết quả | một dòng nổi trên thanh máy, ở màn Chơi thì dưới hàng thẻ, tự ẩn sau 6 giây, có nút Hoàn tác nếu lùi được |
 | Lỗi | cùng chỗ với báo kết quả, vạch trái `rust`, không tự ẩn |
 | Trống | một câu nói phải làm gì tiếp, không hình minh họa |
 | Hỏi lại | hộp thoại giữa màn, khi xóa hẳn, chơi khi có mod trống, và trước khi lấy list hoặc cập nhật: nói rõ sẽ thêm, đổi, tắt gì và tải bao nhiêu |
 
 ## Chuyển động
 
-- Phần sơn đổi độ cao: 260 ms, `cubic-bezier(.2,.8,.2,1)`, chỉ dùng `transform`.
-- Hàng đang kéo đi theo con trỏ; chỗ sẽ thả hiện vạch `sign` 2 px. Thả xong hàng vừa chuyển sáng nền 600 ms.
-- Còn lại đổi màu trong 120 ms. Đứng yên thì không có gì chạy.
+- **Mở app:** cảnh hiện từ tối trong 900 ms, câu trạng thái hiện như phun sơn từ trái sang, dải mod chạy theo. Một lần duy nhất.
+- **Đưa PDA lên, hạ PDA xuống:** 340 ms, `cubic-bezier(.2,.8,.2,1)`, chỉ `transform`; cảnh mờ và tối đi cùng lúc. Giữa hai màn trên PDA thì chỉ nội dung mờ chéo 140 ms, tấm máy đứng yên.
+- Hàng đang kéo đi theo con trỏ; chỗ sẽ thả hiện vạch `amber` 2 px. Thả xong hàng vừa chuyển sáng nền 600 ms.
+- Còn lại đổi màu trong 120 ms.
 - `prefers-reduced-motion`: bỏ hết, đổi trạng thái ngay.
 
 ## Câu chữ

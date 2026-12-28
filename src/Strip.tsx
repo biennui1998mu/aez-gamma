@@ -43,14 +43,15 @@ export function Strip(props: { groups: Mark[][]; onPick?: (name: string) => void
     pen.scale(scale, scale);
     const style = getComputedStyle(element);
     const bone = style.getPropertyValue("--bone").trim();
+    const tan = style.getPropertyValue("--tan").trim();
     const rust = style.getPropertyValue("--rust").trim();
     for (const { look, x, step } of marks) {
       const bad = look === "bad";
       // Wide marks get a hair of space between them; narrow ones would turn to mist.
       const wide = Math.max(bad ? 3 : 0.5, step > 3 ? step - 1 : step);
-      pen.globalAlpha = { bad: 1, mine: 1, on: 0.5, off: 0.14 }[look];
-      pen.fillStyle = bad ? rust : bone;
-      const tall = bad ? height : height * 0.72;
+      pen.globalAlpha = { bad: 1, mine: 1, on: 0.55, off: 0.16 }[look];
+      pen.fillStyle = bad ? rust : look === "mine" ? bone : tan;
+      const tall = bad || look === "mine" ? height : height * 0.72;
       pen.fillRect(x, height - tall, wide, tall);
     }
   }, [marks, width]);

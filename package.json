@@ -13,6 +13,8 @@
     "package": "tauri build"
   },
   "dependencies": {
+    "@fontsource-variable/big-shoulders": "^6.0.1",
+    "@fontsource-variable/big-shoulders-stencil": "^6.0.1",
     "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",

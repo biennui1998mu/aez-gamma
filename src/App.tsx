@@ -1,5 +1,6 @@
 import { FolderPlus, PackagePlus, Redo2, Search, Settings as Gear, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { asProblem, type Api } from "./api";
 import { Details } from "./Details";
 import { Dialog } from "./Dialog";
@@ -15,6 +16,7 @@ import { Sync } from "./Sync";
 import type { Extras, Finding, Left, Line, News, PackageView, People, Problem, Snapshot, TakePreview, Updates, Wanted } from "./types";
 import { newsOf, UpdatesDialog } from "./Updates";
 import { ago, gammaName, size } from "./words";
+import { Zone } from "./Zone";
 
 type Note = { id: number; text: string; undo?: boolean; bad?: boolean; detail?: string };
 type Ask =
@@ -49,6 +51,21 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 /** Shows a message above everything, an open dialog included. */
 const onTop = (element: HTMLDivElement | null) => element?.showPopover();
 
+/** Changes the screen with the PDA coming up or going down, where the web view can show it. */
+function lift(change: () => void, then?: () => void) {
+  if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches || !document.startViewTransition) {
+    change();
+    if (then) requestAnimationFrame(then);
+    return;
+  }
+  const moving = document.startViewTransition(() => {
+    flushSync(change);
+    then?.();
+  });
+  // A second change right behind skips the first; it still happens, only without being shown.
+  moving.ready.catch(() => {});
+}
+
 /** Whether the archive leaves nothing to ask, so dropping it is all it takes. */
 export function isPlain(view: PackageView): boolean {
   return !view.questions && !view.older.length && !view.broken.length && !view.notes.length && view.parts?.length === 1 && view.parts[0]!.picked;
@@ -64,7 +81,14 @@ function readClosed(): Set<string> {
 
 export function App({ api }: { api: Api }) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [tab, setTab] = useState<Tab>("play");
+  const [tab, setTabNow] = useState<Tab>("play");
+  /** So far only the first screen was seen, so its entrance may play. */
+  const [arriving, setArriving] = useState(true);
+  const setTab = useCallback((next: Tab, then?: () => void) => lift(() => {
+    setTabNow(next);
+    if (next !== "play") setArriving(false);
+  }, then), []);
+  const [near, setNear] = useState(false);
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -467,7 +491,7 @@ export function App({ api }: { api: Api }) {
       const typing = e.target instanceof HTMLInputElement;
       if (e.key === "z" && !typing) { e.preventDefault(); undo(); }
       if (e.key === "y" && !typing) { e.preventDefault(); redo(); }
-      if (e.key === "f") { e.preventDefault(); setTab("mods"); requestAnimationFrame(() => searchBox.current?.focus()); }
+      if (e.key === "f") { e.preventDefault(); setTab("mods", () => searchBox.current?.focus()); }
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
@@ -500,7 +524,8 @@ export function App({ api }: { api: Api }) {
     : wrong.length ? "Game vẫn chạy được, nhưng sẽ thiếu đồ của các mod này."
     : `${active} mod đang bật${findings ? ", không mod nào thiếu" : ""}.`;
   const mainButton = installed
-    ? <button className="main" disabled={taken || (working && !work.quiet)} onClick={() => void play()}>{running ? "Đang chơi" : "Chơi"}</button>
+    ? <button className="main" disabled={taken || (working && !work.quiet)} onClick={() => void play()}
+        onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)} onFocus={(e) => setNear(e.currentTarget.matches(":focus-visible"))} onBlur={() => setNear(false)}>{running ? "Đang chơi" : "Chơi"}</button>
     : <button className="main" onClick={() => void choose()}>Chọn thư mục</button>;
   const strip = installed && <Strip groups={marks} onPick={goTo} />;
   const seeTrouble = wrong.length > 0 && !snap.busy && !running && (
@@ -525,12 +550,14 @@ export function App({ api }: { api: Api }) {
   } : { title: status, text: under, action: mainButton };
   // Only mods from the list of G.A.M.M.A. have an address to fetch them from again.
   const mendable = lines.some((l) => l.number !== null && trouble.has(l.name));
-  const showBar = tab !== "play" && installed;
+  const home = tab === "play" || !installed;
+  const fill = percent100 !== null && <div className="fill" style={{ transform: `scaleX(${percent100 / 100})` }} />;
   const newer = newsOf(news);
   const razom = xrrazom ?? news?.xrrazom?.here;
 
   return (
-    <div className="app" data-tab={installed ? tab : "play"} data-drop={dropping || undefined}>
+    <div className="app" data-drop={dropping || undefined} data-arriving={arriving || undefined}>
+      <Zone src={scene?.src ?? null} dim={!home && !dropping} live={home && !ask} near={near} dropping={dropping} busy={working} storm={running} />
       <nav className="top">
         <strong>Anh Em Zone</strong>
         {installed && (
@@ -548,65 +575,67 @@ export function App({ api }: { api: Api }) {
         <button className="icon" aria-label="Cài đặt" title="Cài đặt" onClick={() => setAsk({ kind: "settings" })}><Gear size={18} /></button>
       </nav>
 
-      {scene && installed && (
-        <div className="view" aria-hidden="true"><img src={scene.src} alt="" />{scene.place && <span>{scene.place}</span>}</div>
-      )}
-      {tab === "sync" && installed ? (
-        <Sync repo={snap.repo} people={people} problem={peopleProblem} locked={waiting}
-          along={mine && snap.along && people?.mayPush !== false ? alongText(snap.along) : null} onAlong={() => setAsk({ kind: "push" })} onReload={() => void loadPeople()}
-          onOpen={() => void api.openRepo().catch(fail)} onTake={(name) => void planTake(name)} />
-      ) : tab === "log" && installed ? <Log lines={log.lines} /> : tab === "mods" && installed ? (
-        <main className="mods">
-          <div className="tools">
-            <label className="search"><Search size={16} />
-              <input ref={searchBox} value={search} placeholder="Tìm mod" aria-label="Tìm mod" onChange={(e) => setSearch(e.target.value)} />
-              {search && <button className="icon small" aria-label="Xóa ô tìm" title="Xóa ô tìm" onClick={() => setSearch("")}><X size={16} /></button>}
-            </label>
-            <select aria-label="Lọc" value={show} onChange={(e) => setShow(e.target.value as Show)}>
-              {FILTERS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-            </select>
+      {home ? (
+        <main className="hero">
+          <h1 data-long={status.length > 20 || undefined}>{status}</h1>
+          <p>{under}</p>
+          <div className="hero-strip">{fill}{strip}</div>
+          <div className="buttons">
+            {mainButton}{seeTrouble}
+            {!waiting && (newer || mendable) && <button onClick={() => void planUpdates()}>{newer ?? "Tải lại mod trống"}</button>}
+            {working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}
             <span className="grow" />
-            <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={16} />Thêm nhóm</button>
-            <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={16} />Cài mod</button>
-          </div>
-          <div className="split">
-            <div className="list-side">
-              <ModList ref={list} lines={lines} rows={rows} selected={selected} trouble={trouble} fresh={fresh} anchor={anchor}
-                canDrag={!narrowed && !waiting} locked={waiting}
-                onSelect={(names, from) => { setSelected(new Set(names)); setAnchor(from); }}
-                onToggle={toggle} onMove={move} onKey={onKey}
-                onOpen={(group) => setClosed((old) => { const now = new Set(old); if (!now.delete(group)) now.add(group); return now; })} />
-              {rows.length === 0 && <p className="nothing">{narrowed ? (show === "trouble" && !search ? "Không mod nào có vấn đề." : "Không có mod nào khớp.") : "Chưa có mod nào. Kéo file mod vào đây để cài."}</p>}
-            </div>
-            {chosen.length > 0 && (
-              <Details api={api} lines={lines} selected={chosen} locked={waiting} finding={chosen.length === 1 ? findings?.find((f) => f.name === chosen[0]!.name) : undefined}
-                onClose={() => setSelected(EMPTY)} onPick={goTo} onToggle={toggle} onRemove={(names) => void remove(names)}
-                onRename={(line) => setAsk({ kind: "name", line, before: null })} onFolder={(name) => void api.showFolder(name).catch(fail)} />
-            )}
+            <p className="where">{installed
+              ? <>{scene?.place && <b>{scene.place}</b>}{gammaName(gamma ?? "")}{razom && <><br />xrRazom {razom}</>}</>
+              : "Cài mod, sắp xếp mod và chơi, tất cả ở đây."}</p>
           </div>
         </main>
       ) : (
-        <main className="home">
-          <h1>S.T.A.L.K.E.R. G.A.M.M.A.</h1>
-          <p>{installed ? `${gammaName(gamma ?? "")}${razom ? `, xrRazom ${razom}` : ""}. Kéo file mod vào đây để cài thêm.` : "Cài mod, sắp xếp mod và chơi, tất cả ở đây."}</p>
-        </main>
+        <div className="pda">
+          {tab === "sync" ? (
+            <Sync repo={snap.repo} people={people} problem={peopleProblem} locked={waiting}
+              along={mine && snap.along && people?.mayPush !== false ? alongText(snap.along) : null} onAlong={() => setAsk({ kind: "push" })} onReload={() => void loadPeople()}
+              onOpen={() => void api.openRepo().catch(fail)} onTake={(name) => void planTake(name)} />
+          ) : tab === "log" ? <Log lines={log.lines} /> : (
+            <main className="mods">
+              <div className="tools">
+                <label className="search"><Search size={16} />
+                  <input ref={searchBox} value={search} placeholder="Tìm mod" aria-label="Tìm mod" onChange={(e) => setSearch(e.target.value)} />
+                  {search && <button className="icon small" aria-label="Xóa ô tìm" title="Xóa ô tìm" onClick={() => setSearch("")}><X size={16} /></button>}
+                </label>
+                <select aria-label="Lọc" value={show} onChange={(e) => setShow(e.target.value as Show)}>
+                  {FILTERS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                </select>
+                <span className="grow" />
+                <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={16} />Thêm nhóm</button>
+                <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={16} />Cài mod</button>
+              </div>
+              <div className="split">
+                <div className="list-side">
+                  <ModList ref={list} lines={lines} rows={rows} selected={selected} trouble={trouble} fresh={fresh} anchor={anchor}
+                    canDrag={!narrowed && !waiting} locked={waiting}
+                    onSelect={(names, from) => { setSelected(new Set(names)); setAnchor(from); }}
+                    onToggle={toggle} onMove={move} onKey={onKey}
+                    onOpen={(group) => setClosed((old) => { const now = new Set(old); if (!now.delete(group)) now.add(group); return now; })} />
+                  {rows.length === 0 && <p className="nothing">{narrowed ? (show === "trouble" && !search ? "Không mod nào có vấn đề." : "Không có mod nào khớp.") : "Chưa có mod nào. Kéo file mod vào đây để cài."}</p>}
+                </div>
+                {chosen.length > 0 && (
+                  <Details api={api} lines={lines} selected={chosen} locked={waiting} finding={chosen.length === 1 ? findings?.find((f) => f.name === chosen[0]!.name) : undefined}
+                    onClose={() => setSelected(EMPTY)} onPick={goTo} onToggle={toggle} onRemove={(names) => void remove(names)}
+                    onRename={(line) => setAsk({ kind: "name", line, before: null })} onFolder={(name) => void api.showFolder(name).catch(fail)} />
+                )}
+              </div>
+            </main>
+          )}
+          <section className={work?.state === "bad" && tab === "log" ? "console bad" : "console"} data-wide={tab !== "mods" || undefined}>
+            {fill}
+            <div><h2>{bar.title}</h2><p title={bar.text}>{bar.text}</p></div>
+            {tab === "mods" && strip}
+            {bar.action}
+          </section>
+        </div>
       )}
-
-      <div className="paint">
-        {percent100 !== null && <div className="fill" style={{ transform: `scaleX(${percent100 / 100})` }} />}
-        <section className="paint-home" aria-hidden={showBar} inert={showBar}>
-          <h2>{status}</h2>
-          <p>{under}</p>
-          {strip}
-          <div className="buttons">{mainButton}{seeTrouble}{!waiting && (newer || mendable) && <button onClick={() => void planUpdates()}>{newer ?? "Tải lại mod trống"}</button>}{working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}</div>
-        </section>
-        <section className={work?.state === "bad" && tab === "log" ? "paint-bar bad" : "paint-bar"} data-wide={tab !== "mods" || undefined} aria-hidden={!showBar} inert={!showBar}>
-          <div><h2>{bar.title}</h2><p title={bar.text}>{bar.text}</p></div>
-          {tab === "mods" && strip}
-          {bar.action}
-        </section>
-        <section className="paint-drop" aria-hidden={!dropping}><h2>Thả ra để cài</h2><p>File zip, 7z, rar, hoặc cả thư mục mod.</p></section>
-      </div>
+      <section className="drop" aria-hidden={!dropping}><h2>Thả ra để cài</h2><p>File zip, 7z, rar, hoặc cả thư mục mod.</p></section>
 
       {note && (
         <div ref={onTop} popover="manual" className={note.bad ? "note bad" : "note"} role={note.bad ? "alert" : "status"} key={note.id}>
