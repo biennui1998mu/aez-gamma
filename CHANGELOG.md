@@ -2,6 +2,12 @@
 
 Mỗi bản một mục, tên mục đúng bằng số trong `Cargo.toml`. Các dòng gạch đầu dòng hiện trong popup của app, nên viết cho người chơi đọc.
 
+## 0.8.0
+
+- Có thêm tiếng Anh: đổi trong Cài đặt, app đổi ngay, không phải mở lại
+- Mục Giới thiệu: bấm vào tên app ở góc trên. Thử ném bu lông vào phù hiệu
+- Nút Hoàn tác trên thông báo đọc được rồi, trước đây chữ chìm vào nền
+
 ## 0.7.1
 
 - Màn Mod và màn Chơi ghi cả số mod đang bật lẫn tổng số mod, đang tìm hoặc lọc thì ghi số mod khớp

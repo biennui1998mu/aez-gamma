@@ -35,7 +35,7 @@ export interface Snapshot {
 
 export type WindowsPart = "visual_c" | "direct_x";
 /** The makers' own pages. */
-export type Page = "anomaly" | "gamma" | "organizer" | WindowsPart;
+export type Page = "anomaly" | "gamma" | "organizer" | "author" | "source" | "issues" | WindowsPart;
 
 /** How far an installation from nothing is, by what lies on the disk. */
 export interface SetupLook {

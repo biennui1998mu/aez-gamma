@@ -1,16 +1,17 @@
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Api } from "./api";
+import { asProblem, type Api } from "./api";
 import { Dialog } from "./Dialog";
 import type { Choice, GroupKind, PackageView, Problem } from "./types";
+import { say, t } from "./lang";
 
-const HINT: Record<GroupKind, string> = {
-  exactly_one: "Chọn một",
-  at_most_one: "Chọn một hoặc bỏ qua",
-  at_least_one: "Chọn ít nhất một",
-  all: "Cài tất cả",
-  any: "Chọn bao nhiêu cũng được",
-};
+const hints = (): Record<GroupKind, string> => ({
+  exactly_one: t`Chọn một`,
+  at_most_one: t`Chọn một hoặc bỏ qua`,
+  at_least_one: t`Chọn ít nhất một`,
+  all: t`Cài tất cả`,
+  any: t`Chọn bao nhiêu cũng được`,
+});
 
 function Picture(props: { api: Api; path: string | null }) {
   const { api, path } = props;
@@ -54,7 +55,7 @@ export function Install(props: {
       // Which mod this is for was settled at the start, and may be known to the page alone.
       setView((old) => ({ ...next, older: old.older, again: old.again }));
     } catch (e) {
-      setProblem(e as Problem);
+      setProblem(asProblem(e));
     }
   };
   const finish = async () => {
@@ -68,16 +69,16 @@ export function Install(props: {
     return (
       <Dialog wide title={view.questions!.name || view.name} onClose={props.onCancel}
         actions={<>
-          <span className="quiet">{steps.length > 1 && `Bước ${page + 1} trên ${steps.length}`}</span>
-          <button onClick={props.onCancel}>Thôi</button>
-          {page > 0 && <button onClick={() => { setPage(page - 1); setLooked(null); }}>Quay lại</button>}
-          <button className="main" onClick={() => { setPage(page + 1); setLooked(null); }}>Tiếp</button>
+          <span className="quiet">{steps.length > 1 && t`Bước ${page + 1} trên ${steps.length}`}</span>
+          <button onClick={props.onCancel}>{t`Thôi`}</button>
+          {page > 0 && <button onClick={() => { setPage(page - 1); setLooked(null); }}>{t`Quay lại`}</button>}
+          <button className="main" onClick={() => { setPage(page + 1); setLooked(null); }}>{t`Tiếp`}</button>
         </>}>
         <div className="questions">
           <div className="choices">
             {step.groups.map((group, g) => (
               <fieldset key={`${step.index}-${g}`}>
-                <legend>{group.name || step.name}<span className="quiet">{HINT[group.kind]}</span></legend>
+                <legend>{group.name || step.name}<span className="quiet">{hints()[group.kind]}</span></legend>
                 {group.choices.map((choice, c) => {
                   const fixed = choice.kind === "required" || choice.kind === "not_usable" || group.kind === "all";
                   const single = group.kind === "exactly_one" || group.kind === "at_most_one";
@@ -86,7 +87,7 @@ export function Install(props: {
                       onPointerEnter={() => setLooked(choice)} onFocus={() => setLooked(choice)}
                       onClick={() => !fixed && void pick(api.pickOption(step.index, g, c))}>
                       <span className={single ? "mark round" : "mark"}>{choice.picked && (single ? <i /> : <Check size={12} strokeWidth={3} />)}</span>
-                      <span>{choice.name}{choice.kind === "not_usable" && <span className="quiet"> không dùng được với bản này</span>}</span>
+                      <span>{choice.name}{choice.kind === "not_usable" && <span className="quiet">{t` không dùng được với bản này`}</span>}</span>
                     </button>
                   );
                 })}
@@ -95,7 +96,7 @@ export function Install(props: {
           </div>
           <div className="about">
             <Picture api={api} path={focus?.image ?? view.questions!.image} />
-            {focus && <><h3>{focus.name}</h3><p>{focus.description || "Tác giả không ghi mô tả."}</p></>}
+            {focus && <><h3>{focus.name}</h3><p>{focus.description || t`Tác giả không ghi mô tả.`}</p></>}
           </div>
         </div>
       </Dialog>
@@ -103,49 +104,49 @@ export function Install(props: {
   }
 
   return (
-    <Dialog title={mending ? "Lấp mod trống" : over ? "Thay bản cũ" : "Cài mod"} onClose={working ? undefined : props.onCancel}
+    <Dialog title={mending ? t`Lấp mod trống` : over ? t`Thay bản cũ` : t`Cài mod`} onClose={working ? undefined : props.onCancel}
       actions={<>
-        {steps.length > 0 && <button disabled={working} onClick={() => setPage(steps.length - 1)}>Quay lại</button>}
-        <button disabled={working} onClick={props.onCancel}>Thôi</button>
+        {steps.length > 0 && <button disabled={working} onClick={() => setPage(steps.length - 1)}>{t`Quay lại`}</button>}
+        <button disabled={working} onClick={props.onCancel}>{t`Thôi`}</button>
         <button className="main" disabled={working || nothing || (!over && !name.trim())} onClick={() => void finish()}>
-          {working ? "Đang cài" : over && !mending ? "Thay" : "Cài"}
+          {working ? t`Đang cài` : over && !mending ? t`Thay` : t`Cài`}
         </button>
       </>}>
       {picking && (
         <fieldset>
-          <legend>File này có nhiều phần<span className="quiet">Phần dưới đè phần trên</span></legend>
+          <legend>{t`File này có nhiều phần`}<span className="quiet">{t`Phần dưới đè phần trên`}</span></legend>
           {view.parts!.map((part, i) => (
             <button key={part.path} className="choice" role="checkbox" aria-checked={part.picked} onClick={() => void pick(api.pickPart(i, !part.picked))}>
               <span className="mark">{part.picked && <Check size={12} strokeWidth={3} />}</span>
-              <span className="grow">{part.path || "Phần chính"}</span>
-              <span className="quiet">{part.files} file</span>
+              <span className="grow">{part.path || t`Phần chính`}</span>
+              <span className="quiet">{t`${part.files} file`}</span>
             </button>
           ))}
         </fieldset>
       )}
       {view.older.length + view.broken.length > 0 && (
         <fieldset>
-          <legend>{view.older.length ? "Máy đang có mod này rồi" : "Có mod đang trống. File này là của mod nào?"}</legend>
+          <legend>{view.older.length ? t`Máy đang có mod này rồi` : t`Có mod đang trống. File này là của mod nào?`}</legend>
           {view.older.map((old) => (
             <button key={old} className="choice" role="radio" aria-checked={over === old} onClick={() => setOver(old)}>
-              <span className="mark round">{over === old && <i />}</span><span>Thay "{old}"</span>
+              <span className="mark round">{over === old && <i />}</span><span>{t`Thay "${old}"`}</span>
             </button>
           ))}
           <button className="choice" role="radio" aria-checked={!over} onClick={() => setOver(null)}>
-            <span className="mark round">{!over && <i />}</span><span>Cài thành mod riêng</span>
+            <span className="mark round">{!over && <i />}</span><span>{t`Cài thành mod riêng`}</span>
           </button>
           {view.broken.filter((name) => !view.older.includes(name)).map((name) => (
             <button key={name} className="choice" role="radio" aria-checked={over === name} onClick={() => setOver(name)}>
-              <span className="mark round">{over === name && <i />}</span><span>Lấp vào "{name}" đang trống</span>
+              <span className="mark round">{over === name && <i />}</span><span>{t`Lấp vào "${name}" đang trống`}</span>
             </button>
           ))}
         </fieldset>
       )}
-      {over ? <p className="quiet">{mending ? "Mod giữ nguyên vị trí trong danh sách." : "Mod giữ nguyên vị trí. Bản cũ được cất lại để hoàn tác."}</p> : (
-        <label className="field">Tên mod<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+      {over ? <p className="quiet">{mending ? t`Mod giữ nguyên vị trí trong danh sách.` : t`Mod giữ nguyên vị trí. Bản cũ được cất lại để hoàn tác.`}</p> : (
+        <label className="field">{t`Tên mod`}<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
       )}
       {view.again && over === view.older[0] && <p className="notice">{view.again}</p>}
-      {view.notes.map((note) => <p key={note} className="notice">{note}</p>)}
+      {view.notes.map((note) => <p key={note} className="notice">{say(note)}</p>)}
       {problem && <p className="notice bad" role="alert">{problem.message}</p>}
     </Dialog>
   );

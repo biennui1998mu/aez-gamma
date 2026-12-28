@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Api } from "./api";
 import type { JobEvent } from "./types";
+import { say, t } from "./lang";
 
 export type LogLine = Extract<JobEvent, { kind: "log" }> & { id: number };
 
@@ -54,10 +55,10 @@ export function Log(props: { lines: LogLine[] }) {
     if (following.current) box.current!.scrollTop = box.current!.scrollHeight;
   }, [props.lines]);
   return (
-    <main className="log" ref={box} tabIndex={0} aria-label="Nhật ký"
+    <main className="log" ref={box} tabIndex={0} aria-label={t`Nhật ký`}
       onScroll={(e) => { const b = e.currentTarget; following.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}>
-      {props.lines.length === 0 && <p className="quiet">Khi đồng bộ hoặc cập nhật GAMMA, mọi lệnh app chạy và những gì tải về sẽ hiện ở đây.</p>}
-      {props.lines.map((line) => <div key={line.id} className={line.tone}>{line.text}</div>)}
+      {props.lines.length === 0 && <p className="quiet">{t`Khi đồng bộ hoặc cập nhật GAMMA, mọi lệnh app chạy và những gì tải về sẽ hiện ở đây.`}</p>}
+      {props.lines.map((line) => <div key={line.id} className={line.tone}>{say(line.text)}</div>)}
     </main>
   );
 }

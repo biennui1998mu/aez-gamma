@@ -31,6 +31,7 @@ Chơi                                       Mod, Đồng bộ, Nhật ký
 - **Màn Nhật ký:** chữ chạy của git, curl, 7-Zip, đúng như chúng in ra.
 - **Màn đầu khi chưa có GAMMA:** vẫn là màn Chơi, câu trạng thái "Chưa có GAMMA", nút chính "Cài từ đầu", nút phụ "Đã có GAMMA". Đang cài dở thì "Đang cài dở" với nút chính "Cài tiếp". Hàng thẻ lúc này chỉ có hai: Bắt đầu, Cài từ đầu.
 - **Màn Cài đặt từ đầu:** PDA, bên trái là các bước, bên phải là nhật ký (chỉ hiện khi đang chạy; trước đó bên phải là lời hướng dẫn). Thanh máy ở đáy: câu trạng thái và nút "Cài". Mỗi bước một hàng (mẫu Bước cài). Người đã có thứ gì thì đổi ngay ở hàng đó, không có trang phụ.
+- **Giới thiệu:** hộp thoại thường, mở bằng cách bấm tên app ở góc trái trên, hoặc từ Cài đặt. Là **thẻ liên lạc trong PDA** của một stalker: phù hiệu bên trái, bên phải là tên, phe, nghề, tần số. Dưới là lời của người làm app, rồi phần cảm ơn.
 - Việc dài bắt đầu thì app tự chuyển sang Nhật ký. Chuyển đi chỗ khác được; khi đó phần trăm hiện ngay trên thẻ Nhật ký.
 - **Kéo file vào:** PDA lùi đi, dị thường dời ra giữa và mạnh lên, hiện "Thả ra để cài". Ở màn nào cũng vậy.
 - Cửa sổ 1120 × 740, nhỏ nhất 820 × 460, tự thu lại cho vừa màn hình (laptop 1366 × 768 phóng 150% chỉ còn khoảng 911 × 470). Hẹp hơn 1000 px thì lề PDA còn 12 và bảng chi tiết đè lên danh sách.
@@ -107,6 +108,8 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 | Hàng | chữ trái, số đếm phải, cắt bằng … |
 | Trùng file | chọn một mod thì những mod liên quan ghi ngay trên hàng, chữ `tan` 12: "bị đè" (mod đang chọn thắng nó) hoặc "đè lên" (nó thắng mod đang chọn). Không tô màu hàng: màu nền chỉ dành cho hàng đang chọn |
 | Số mod | trên thanh công cụ, chữ phụ: "702/864 mod đang bật", đang tìm hoặc lọc thì "12 mod khớp". Luôn ghi cả tổng, cùng kiểu "bật/tổng" với hàng nhóm |
+| Phù hiệu | biểu tượng app cỡ 112 trên nền `soot`, viền `seam`. Bấm vào là ném một con bu lông: ba cung xoáy một vòng 900 ms, lời bên dưới đổi sang câu khác. Hết năm con thì quay lại lời đầu. Chỉ có ở Giới thiệu |
+| Cảm ơn | mỗi dòng: ai (chữ `bone`), đã làm gì (chữ `ash`). Dòng cuối đếm tác giả mod **thật** trong danh sách của người chơi, mở ra xem được tên và số mod của từng người. Chưa có GAMMA thì không có dòng đó |
 | Thu gọn / mở hết | một nút hình trên thanh công cụ, đổi hình theo việc nó sẽ làm. App nhớ nhóm nào đang thu gọn |
 | Menu chuột phải | tấm `plate-2` viền `seam` bo 2, mỗi dòng cao 28 chữ 14, phím tắt ở bên phải bằng `ash`, nhóm việc cách nhau một đường kẻ. Việc không làm được lúc này thì mờ đi, không biến mất |
 | Ảnh của mod | khung ngang 16:10 nền `soot` ở đầu bảng chi tiết, ảnh nằm trọn trong khung, không cắt. Nhiều ảnh thì có nút lùi, tới và số "2/5". Bấm vào ảnh thì mở hộp thoại rộng. Mod không có ảnh thì không có khung |
@@ -133,6 +136,14 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 - Hàng đang kéo đi theo con trỏ; chỗ sẽ thả hiện vạch `amber` 2 px. Thả xong hàng vừa chuyển sáng nền 600 ms.
 - Còn lại đổi màu trong 120 ms.
 - `prefers-reduced-motion`: bỏ hết, đổi trạng thái ngay.
+
+## Ngôn ngữ
+
+Tiếng Việt là gốc, tiếng Anh là bản dịch. Mặc định là tiếng Việt kể cả khi Windows tiếng Anh, vì nhóm dùng tiếng Việt mà nhiều máy cài Windows tiếng Anh. Hàng đầu tiên trong Cài đặt là "Ngôn ngữ (Language)", viết cả hai thứ tiếng để ai lỡ đổi cũng tìm lại được. Đổi là thấy ngay, không mở lại app.
+
+Tiếng Anh giữ đúng giọng của tiếng Việt: lời thường, câu ngắn. Từ dùng thống nhất: list, group (nhóm), overwrites (đè), Undo, Sync, Log, Play. Chữ tiếng Anh dài hơn nên mọi màn phải soi ở cả hai thứ tiếng, ở cỡ cửa sổ nhỏ nhất.
+
+Không dịch: tên mod, tên nhóm, lời chương trình khác in ra, và những gì app ghi vào file hay repo.
 
 ## Câu chữ
 

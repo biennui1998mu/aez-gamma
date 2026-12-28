@@ -66,10 +66,11 @@ fn pick_folder(app: &AppHandle, title: &str) -> Result<Option<PathBuf>> {
 }
 
 /// Where it goes. A game that was chosen somewhere else stays the chosen one.
+/// `title`: of the window for choosing, in the language of the page. So too below.
 #[tauri::command]
-pub async fn setup_place(app: AppHandle) -> Result<Option<Look>> {
-    work(app, |app, state| {
-        let Some(folder) = pick_folder(app, "Chọn nơi cài, app tạo thư mục Anomaly và GAMMA trong đó")? else { return Ok(None) };
+pub async fn setup_place(app: AppHandle, title: String) -> Result<Option<Look>> {
+    work(app, move |app, state| {
+        let Some(folder) = pick_folder(app, &title)? else { return Ok(None) };
         let old = order(app, &mut state.lock());
         let new = if setup::is_unfinished(&folder) {
             setup::order_for(&folder)
@@ -96,7 +97,7 @@ pub enum From {
 
 /// Where Anomaly comes from. `path`: a file or folder that was dragged in.
 #[tauri::command]
-pub async fn setup_anomaly(app: AppHandle, from: From, path: Option<PathBuf>) -> Result<Option<Look>> {
+pub async fn setup_anomaly(app: AppHandle, from: From, path: Option<PathBuf>, title: String) -> Result<Option<Look>> {
     work(app, move |app, state| {
         let (mut order, sources) = {
             let mut inner = state.lock();
@@ -107,7 +108,7 @@ pub async fn setup_anomaly(app: AppHandle, from: From, path: Option<PathBuf>) ->
             From::File => {
                 let picked = match path {
                     Some(path) => Some(path),
-                    None => app.dialog().file().set_title("Chọn file Anomaly-1.5.3-Full.2.7z").add_filter("Anomaly", &["7z"]).blocking_pick_file()
+                    None => app.dialog().file().set_title(&title).add_filter("Anomaly", &["7z"]).blocking_pick_file()
                         .and_then(|f| f.into_path().ok()),
                 };
                 let Some(file) = picked else { return Ok(None) };
@@ -119,7 +120,7 @@ pub async fn setup_anomaly(app: AppHandle, from: From, path: Option<PathBuf>) ->
                 }
             }
             From::Folder => {
-                let Some(folder) = path.map_or_else(|| pick_folder(app, "Chọn thư mục Anomaly đang có"), |p| Ok(Some(p)))? else { return Ok(None) };
+                let Some(folder) = path.map_or_else(|| pick_folder(app, &title), |p| Ok(Some(p)))? else { return Ok(None) };
                 let folder = [folder.clone(), folder.join("Anomaly")].into_iter().find(|f| setup::is_anomaly(f))
                     .ok_or_else(|| Error::new("Thư mục này không có Anomaly. Chọn thư mục có file AnomalyLauncher.exe."))?;
                 order.game = folder;
@@ -141,14 +142,17 @@ pub async fn setup_anomaly(app: AppHandle, from: From, path: Option<PathBuf>) ->
     .await
 }
 
-/// The makers' own pages, for those who would rather download by hand.
+/// The makers' own pages, for those who would rather download by hand, and those of this app.
 #[tauri::command]
-pub async fn setup_page(app: AppHandle, page: String) -> Result<()> {
+pub async fn open_page(app: AppHandle, page: String) -> Result<()> {
     work(app, move |app, _| {
         let url = match page.as_str() {
             "anomaly" => "https://www.moddb.com/mods/stalker-anomaly/downloads/stalker-anomaly-153",
             "gamma" => "https://github.com/Grokitach/Stalker_GAMMA/wiki/Installing-GAMMA",
             "organizer" => "https://github.com/ModOrganizer2/modorganizer/releases/tag/v2.5.2",
+            "author" => "https://github.com/biennui1998mu",
+            "source" => "https://github.com/biennui1998mu/aez-gamma",
+            "issues" => "https://github.com/biennui1998mu/aez-gamma/issues",
             "visual_c" => "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
             "direct_x" => "https://www.microsoft.com/download/details.aspx?id=8109",
             _ => return Err(Error::new("Không có trang này.")),

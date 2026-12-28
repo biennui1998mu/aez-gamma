@@ -1,6 +1,7 @@
 import { ChevronsDownUp, ChevronsUpDown, FolderPlus, PackagePlus, Redo2, Search, Settings as Gear, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { AboutApp } from "./AboutApp";
 import { useAbout } from "./AboutMod";
 import { asProblem, type Api } from "./api";
 import { Details, useConflicts } from "./Details";
@@ -21,10 +22,12 @@ import type { Extras, Finding, Left, Line, News, Offer, PackageView, People, Pro
 import { AppDialog, ListDialog, newsOf, popupOf, UpdatesDialog } from "./Updates";
 import { ago, gammaName, size } from "./words";
 import { Zone } from "./Zone";
+import { say, t, useLang } from "./lang";
 
 type Note = { id: number; text: string; undo?: boolean; bad?: boolean; detail?: string };
 type Ask =
   | { kind: "settings" }
+  | { kind: "about" }
   | { kind: "trouble"; list: Finding[] }
   | { kind: "name"; line: Line | null; before: string | null }
   | { kind: "install"; view: PackageView; problem?: Problem }
@@ -40,9 +43,9 @@ type Ask =
   | { kind: "left"; left: Left[] };
 
 type Tab = "play" | "mods" | "sync" | "log" | "setup";
-const TABS: [Tab, string][] = [["play", "Chơi"], ["mods", "Mod"], ["sync", "Đồng bộ"], ["log", "Nhật ký"]];
+const tabs = (): [Tab, string][] => [["play", t`Chơi`], ["mods", t`Mod`], ["sync", t`Đồng bộ`], ["log", t`Nhật ký`]];
 /** Before there is anything to play. */
-const FIRST_TABS: [Tab, string][] = [["play", "Bắt đầu"], ["setup", "Cài từ đầu"]];
+const firstTabs = (): [Tab, string][] => [["play", t`Bắt đầu`], ["setup", t`Cài từ đầu`]];
 
 /** The long work, while it runs and how it ended. */
 interface Work {
@@ -59,7 +62,7 @@ const NOTE_TIME = 6000;
 const STUCK = 15_000;
 /** How often an open app looks for something newer. */
 const LOOK_AGAIN = 30 * 60_000;
-const FILTERS: [Show, string][] = [["all", "Tất cả"], ["mine", "Mod tự thêm"], ["off", "Đang tắt"], ["trouble", "Có vấn đề"]];
+const filters = (): [Show, string][] => [["all", t`Tất cả`], ["mine", t`Mod tự thêm`], ["off", t`Đang tắt`], ["trouble", t`Có vấn đề`]];
 const EMPTY: ReadonlySet<string> = new Set();
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
@@ -95,6 +98,7 @@ function readClosed(): Set<string> {
 }
 
 export function App({ api }: { api: Api }) {
+  const lang = useLang();
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [tab, setTabNow] = useState<Tab>("play");
   /** So far only the first screen was seen, so its entrance may play. */
@@ -160,8 +164,8 @@ export function App({ api }: { api: Api }) {
   useEffect(() => {
     api.start().then(({ snapshot, recovered, problem }) => {
       setSnap(snapshot);
-      if (problem) tell({ text: problem.message, detail: problem.detail, bad: true });
-      else if (recovered) tell({ text: `Lần trước app bị tắt giữa chừng khi "${recovered}". Mọi thứ đã được trả về như cũ.` });
+      if (problem) fail(problem);
+      else if (recovered) tell({ text: t`Lần trước app bị tắt giữa chừng khi "${say(recovered)}". Mọi thứ đã được trả về như cũ.` });
     }, (error: unknown) => { setStuck(true); fail(error); });
   }, [api, fail, tell]);
   const reading = !snap;
@@ -173,7 +177,7 @@ export function App({ api }: { api: Api }) {
 
   const recovered = snap?.recovered;
   useEffect(() => {
-    if (recovered) tell({ text: `Lần trước app bị tắt giữa chừng khi "${recovered}". Mọi thứ đã được trả về như cũ.` });
+    if (recovered) tell({ text: t`Lần trước app bị tắt giữa chừng khi "${say(recovered)}". Mọi thứ đã được trả về như cũ.` });
   }, [recovered, tell]);
 
   const lines = useMemo(() => snap?.lines ?? [], [snap]);
@@ -207,7 +211,7 @@ export function App({ api }: { api: Api }) {
 
   useEffect(() => api.onGame((event) => {
     if (event.kind === "failed") fail(event.error);
-    if (event.kind === "closed" && event.code !== 0) tell({ text: "Game vừa đóng bất thường. Nhật ký nằm ở Anomaly\\appdata\\logs.", detail: `mã thoát ${event.code}`, bad: true });
+    if (event.kind === "closed" && event.code !== 0) tell({ text: t`Game vừa đóng bất thường. Nhật ký nằm ở Anomaly\\appdata\\logs.`, detail: t`mã thoát ${event.code}`, bad: true });
     if (event.kind !== "started") api.refresh().then(setSnap, fail);
   }), [api, fail, tell]);
 
@@ -234,7 +238,7 @@ export function App({ api }: { api: Api }) {
     }
   }, [api, fail, mark, tell]);
 
-  const titles = (names: string[]) => (names.length === 1 ? lines.find((l) => l.name === names[0])?.title ?? names[0]! : `${names.length} mod`);
+  const titles = (names: string[]) => (names.length === 1 ? lines.find((l) => l.name === names[0])?.title ?? names[0]! : t`${names.length} mod`);
   const toggle = (names: string[], on: boolean) => void apply(api.setOn(names, on));
   const move = (names: string[], before: string | null) => void apply(api.move(names, before), undefined, names);
   /** For moves out of sight: shows where the mods went, once they are there. */
@@ -242,14 +246,14 @@ export function App({ api }: { api: Api }) {
     if (await apply(api.move(names, before), text, names)) setGoal(names.at(-1)!);
   };
   const remove = async (names: string[]) => {
-    const text = `Đã gỡ ${titles(names)}.`;
+    const text = t`Đã gỡ ${titles(names)}.`;
     if (await apply(api.remove(names), text)) setSelected(EMPTY);
   };
   const undo = useCallback(() => {
-    if (snap?.undo && !waiting) void apply(api.undo()).then((ok) => ok && tell({ text: `Đã hoàn tác: ${snap.undo}.` }));
+    if (snap?.undo && !waiting) void apply(api.undo()).then((ok) => ok && tell({ text: t`Đã hoàn tác: ${say(snap.undo!)}.` }));
   }, [api, apply, snap, tell, waiting]);
   const redo = useCallback(() => {
-    if (snap?.redo && !waiting) void apply(api.redo()).then((ok) => ok && tell({ text: `Đã làm lại: ${snap.redo}.` }));
+    if (snap?.redo && !waiting) void apply(api.redo()).then((ok) => ok && tell({ text: t`Đã làm lại: ${say(snap.redo!)}.` }));
   }, [api, apply, snap, tell, waiting]);
 
   const goTo = useCallback((name: string) => {
@@ -281,7 +285,7 @@ export function App({ api }: { api: Api }) {
         return void next();
       }
       if (over) return setAsk({ kind: "install", view: { ...view, older: [over, ...view.older.filter((name) => name !== over)],
-        again: `Cài lại từ ${fileName(path)}.${same ? "" : " App không chắc đây đúng là file đã cài lần trước, hãy xem lại tên file trước khi thay."}` } });
+        again: t`Cài lại từ ${fileName(path)}.${same ? "" : t` App không chắc đây đúng là file đã cài lần trước, hãy xem lại tên file trước khi thay.`}` } });
       if (!isPlain(view)) return setAsk({ kind: "install", view });
       const done = await api.install(view.name, null).catch((error: unknown) => asProblem(error));
       // For instance a name Windows refuses: the dialog has room to choose another.
@@ -289,7 +293,7 @@ export function App({ api }: { api: Api }) {
       setSnap(done.snapshot);
       mark([done.name]);
       goTo(done.name);
-      tell({ text: [`Đã cài ${done.name}. Mod nằm cuối danh sách nên thắng các mod khác.`, ...done.notes].join(" "), undo: true });
+      tell({ text: [t`Đã cài ${done.name}. Mod nằm cuối danh sách nên thắng các mod khác.`, ...done.notes.map(say)].join(" "), undo: true });
     } catch (error) {
       void api.closePackage();
       if (!stopped.current) fail(error);
@@ -312,7 +316,7 @@ export function App({ api }: { api: Api }) {
       setSnap(done.snapshot);
       mark([done.name]);
       goTo(done.name);
-      tell({ text: [over ? `Đã thay ${done.name}.` : `Đã cài ${done.name}.`, ...done.notes].join(" "), undo: true });
+      tell({ text: [over ? t`Đã thay ${done.name}.` : t`Đã cài ${done.name}.`, ...done.notes.map(say)].join(" "), undo: true });
       void next();
       return null;
     } catch (error) {
@@ -335,7 +339,7 @@ export function App({ api }: { api: Api }) {
       const path = event.paths[0];
       if (path && !working) onAnomaly.current(/\.\w{2,3}$/.test(path) ? "file" : "folder", path);
     }
-    else if (waiting) tell({ text: "Chưa cài được mod khi game hoặc Mod Organizer đang mở.", bad: true });
+    else if (waiting) tell({ text: t`Chưa cài được mod khi game hoặc Mod Organizer đang mở.`, bad: true });
     else add(event.paths);
   }), [api, add, installed, tell, waiting, working]);
 
@@ -429,7 +433,7 @@ export function App({ api }: { api: Api }) {
     log.clearStep();
     setNote(null);
     setStopping(false);
-    setWork({ title, state: "running", text: "Đang chuẩn bị", quiet });
+    setWork({ title, state: "running", text: t`Đang chuẩn bị`, quiet });
     setTab(place);
     try {
       const result = await job();
@@ -446,17 +450,17 @@ export function App({ api }: { api: Api }) {
 
   const push = async (along: Extras, dropGone = false) => {
     setAsk(null);
-    const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone, along), (done) => done.gone.length + done.others.length
-      ? "Chưa đẩy gì."
+    const done = await run(t`Đồng bộ lên GitHub`, () => api.push(dropGone, along), (done) => done.gone.length + done.others.length
+      ? t`Chưa đẩy gì.`
       : done.same
-      ? `GitHub đã có đúng list này, không có gì để đẩy.${done.notes.map((n) => ` ${n}`).join("")}`
-      : `Đã đẩy ${done.mods} mod tự thêm. Lần này gửi ${done.sentFiles} file, ${size(done.sentBytes)}.${done.tooBig.length ? ` ${done.tooBig.length} file quá 100 MB bị bỏ lại.` : ""}${done.notes.map((n) => ` ${n}`).join("")}`, true);
+      ? t`GitHub đã có đúng list này, không có gì để đẩy.${done.notes.map((n) => ` ${say(n)}`).join("")}`
+      : t`Đã đẩy ${done.mods} mod tự thêm. Lần này gửi ${done.sentFiles} file, ${size(done.sentBytes)}.${done.tooBig.length ? t` ${done.tooBig.length} file quá 100 MB bị bỏ lại.` : ""}${done.notes.map((n) => ` ${say(n)}`).join("")}`, true);
     // The app has it written down; this is the copy on screen.
     if (done) setSnap((now) => now && { ...now, along });
     if (done && done.gone.length + done.others.length) setAsk({ kind: "gone", names: done.gone, others: done.others });
   };
   const signIn = async () => {
-    if (!await run("Đăng nhập GitHub", () => api.signIn().then(() => true), () => "Đã đăng nhập.")) return;
+    if (!await run(t`Đăng nhập GitHub`, () => api.signIn().then(() => true), () => t`Đã đăng nhập.`)) return;
     setPeople(null);
     setTab("sync");
   };
@@ -466,41 +470,41 @@ export function App({ api }: { api: Api }) {
     else setAsk({ kind: "push" });
   };
   const planTake = async (name: string) => {
-    const preview = await run(`Xem list của ${name}`, () => api.planList(name), () => "Đã xem xong, chưa đổi gì.");
+    const preview = await run(t`Xem list của ${name}`, () => api.planList(name), () => t`Đã xem xong, chưa đổi gì.`);
     if (preview) setAsk({ kind: "take", preview });
   };
   const take = async (preview: TakePreview, along: Extras) => {
     setAsk(null);
-    const next = await run(`Lấy list của ${preview.by}`, () => api.takeList(along), () => `Danh sách mod giờ giống máy ${preview.by}.`);
+    const next = await run(t`Lấy list của ${preview.by}`, () => api.takeList(along), () => t`Danh sách mod giờ giống máy ${preview.by}.`);
     if (!next) return;
     setSnap(next.snapshot);
     setSelected(EMPTY);
     setNews((now) => now && { ...now, list: null });
     setRound((n) => n + 1);
-    tell({ text: `Đã lấy list của ${preview.by}.`, undo: next.undoable });
+    tell({ text: t`Đã lấy list của ${preview.by}.`, undo: next.undoable });
   };
   const planUpdates = async () => {
     setAsk(null);
-    const updates = await run("Kiểm tra bản mới", api.planUpdates, () => "Đã xem xong, chưa đổi gì.");
+    const updates = await run(t`Kiểm tra bản mới`, api.planUpdates, () => t`Đã xem xong, chưa đổi gì.`);
     if (updates) setAsk({ kind: "updates", updates });
   };
   const update = async (updates: Updates, wanted: Wanted) => {
     setAsk(null);
     const names = { gamma: `GAMMA ${updates.gamma?.preview.to}`, xrrazom: `xrRazom ${updates.xrrazom?.version}`, app: `app ${updates.app?.version}` };
-    const title = "Cập nhật";
+    const title = t`Cập nhật`;
     const ended = (text: string, bad: boolean) => { setWork({ title, state: bad ? "bad" : "good", text }); return text; };
     const done = await run(title, () => api.update(wanted), () => "");
     if (!done) return;
     setSnap(done.snapshot);
-    if (done.done.includes("app")) return void ended("App đang đóng để cài bản mới, rồi tự mở lại.", false);
-    const good = `Đã lên ${done.done.map((what) => names[what]).join(" và ")}.`;
+    if (done.done.includes("app")) return void ended(t`App đang đóng để cài bản mới, rồi tự mở lại.`, false);
+    const good = t`Đã lên ${done.done.map((what) => names[what]).join(t` và `)}.`;
     if (done.failed) {
-      const missed = done.left.length ? ` Còn ${done.left.length} mod GAMMA chưa tải được.` : "";
-      const text = ended(`${good}${missed} Chưa xong ${names[done.failed.what]}: ${done.failed.error.message}`, true);
+      const missed = done.left.length ? t` Còn ${done.left.length} mod GAMMA chưa tải được.` : "";
+      const text = ended(t`${good}${missed} Chưa xong ${names[done.failed.what]}: ${say(done.failed.error.message)}`, true);
       if (done.left.length) setAsk({ kind: "left", left: done.left });
-      return tell({ text, detail: done.failed.error.detail, bad: true });
+      return tell({ text, detail: say(done.failed.error.detail), bad: true });
     }
-    ended(done.left.length ? `${good} Còn ${done.left.length} mod GAMMA chưa tải được.` : good, false);
+    ended(done.left.length ? t`${good} Còn ${done.left.length} mod GAMMA chưa tải được.` : good, false);
     if (done.left.length) setAsk({ kind: "left", left: done.left });
     // Undo takes back one of them at a time, so it is only offered where that is plain.
     else tell({ text: good, undo: done.done.length === 1 });
@@ -538,7 +542,7 @@ export function App({ api }: { api: Api }) {
     void settle(api.setupAnomaly(from, path));
   };
   const setup = async () => {
-    const ready = await run("Cài từ đầu", api.setupRun, () => "Đã cài xong.", false, "setup");
+    const ready = await run(t`Cài từ đầu`, api.setupRun, () => t`Đã cài xong.`, false, "setup");
     if (!ready) return;
     setSnap(ready.snapshot);
     setTab("play");
@@ -553,8 +557,8 @@ export function App({ api }: { api: Api }) {
   const chosen = useMemo(() => lines.filter((l) => selected.has(l.name)), [lines, selected]);
   const active = useMemo(() => {
     const mods = lines.filter((l) => l.kind === "mod");
-    return `${mods.filter((l) => l.on).length}/${mods.length} mod đang bật`;
-  }, [lines]);
+    return t`${mods.filter((l) => l.on).length}/${mods.length} mod đang bật`;
+  }, [lines, lang]);
   const marks = useMemo(() => marksOf(lines, trouble), [lines, trouble]);
   const narrowed = search.trim() !== "" || show !== "all";
   const one = tab === "mods" && chosen.length === 1 ? chosen[0]! : null;
@@ -583,29 +587,29 @@ export function App({ api }: { api: Api }) {
     // A right click selects its row first, so these are the rows it is about.
     const mods = chosen.filter((l) => l.kind === "mod").map((l) => l.name);
     const single = chosen.length === 1;
-    const addGroup: MenuItem = { text: "Thêm nhóm phía trên", off: waiting, run: () => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? line.name }) };
-    const rename: MenuItem = { text: "Đổi tên", off: waiting, run: () => setAsk({ kind: "name", line, before: null }) };
+    const addGroup: MenuItem = { text: t`Thêm nhóm phía trên`, off: waiting, run: () => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? line.name }) };
+    const rename: MenuItem = { text: t`Đổi tên`, off: waiting, run: () => setAsk({ kind: "name", line, before: null }) };
     if (line.kind === "separator" && single) {
       const inside = groupsOf(lines).find((g) => g.head?.name === line.name)?.mods.filter((l) => l.kind === "mod").map((l) => l.name) ?? [];
       const open = !closed.has(line.name);
       return [
-        [{ text: open ? "Thu gọn" : "Mở ra", off: narrowed, run: () => openGroup(line.name) },
-          { text: "Thu gọn hết", off: narrowed || !anyOpen, run: () => openAll(false) }, { text: "Mở hết", off: narrowed || !closed.size, run: () => openAll(true) }],
-        [{ text: "Bật hết mod trong nhóm", off: waiting || !inside.length, run: () => toggle(inside, true) }, { text: "Tắt hết mod trong nhóm", off: waiting || !inside.length, run: () => toggle(inside, false) }],
-        [addGroup, rename, { text: "Bỏ nhóm", hint: "Delete", off: waiting, run: () => void remove([line.name]) }],
+        [{ text: open ? t`Thu gọn` : t`Mở ra`, off: narrowed, run: () => openGroup(line.name) },
+          { text: t`Thu gọn hết`, off: narrowed || !anyOpen, run: () => openAll(false) }, { text: t`Mở hết`, off: narrowed || !closed.size, run: () => openAll(true) }],
+        [{ text: t`Bật hết mod trong nhóm`, off: waiting || !inside.length, run: () => toggle(inside, true) }, { text: t`Tắt hết mod trong nhóm`, off: waiting || !inside.length, run: () => toggle(inside, false) }],
+        [addGroup, rename, { text: t`Bỏ nhóm`, hint: "Delete", off: waiting, run: () => void remove([line.name]) }],
       ];
     }
     const allOn = chosen.every((l) => l.on || l.kind !== "mod");
     return [
-      [{ text: allOn ? "Tắt" : "Bật", hint: "Space", off: waiting || !mods.length, run: () => toggle(mods, !allOn) }],
-      [{ text: "Chuyển tới nhóm", off: waiting || !mods.length || !groups.length, run: () => setAsk({ kind: "send", names: mods }) },
-        { text: "Xuống cuối danh sách", off: waiting || !mods.length, run: () => void send(mods, null, `Đã chuyển ${titles(mods)} xuống cuối danh sách.`) }, addGroup],
+      [{ text: allOn ? t`Tắt` : t`Bật`, hint: "Space", off: waiting || !mods.length, run: () => toggle(mods, !allOn) }],
+      [{ text: t`Chuyển tới nhóm`, off: waiting || !mods.length || !groups.length, run: () => setAsk({ kind: "send", names: mods }) },
+        { text: t`Xuống cuối danh sách`, off: waiting || !mods.length, run: () => void send(mods, null, t`Đã chuyển ${titles(mods)} xuống cuối danh sách.`) }, addGroup],
       single ? [
-        { text: "Mở thư mục", off: line.missing, run: () => openFolder(line.name) },
-        { text: "Mở trang mod", off: !about?.page, run: () => openPage(line.name) },
-        ...(isMine(line) ? [{ text: "Cài lại từ file cũ", off: !canInstall || !about?.archive, run: () => add([about!.archive!], line.name, about!.same) }, rename] : []),
+        { text: t`Mở thư mục`, off: line.missing, run: () => openFolder(line.name) },
+        { text: t`Mở trang mod`, off: !about?.page, run: () => openPage(line.name) },
+        ...(isMine(line) ? [{ text: t`Cài lại từ file cũ`, off: !canInstall || !about?.archive, run: () => add([about!.archive!], line.name, about!.same) }, rename] : []),
       ] : [],
-      [{ text: "Gỡ", hint: "Delete", off: waiting || line.kind === "fixed", run: () => void remove(chosen.map((l) => l.name)) }],
+      [{ text: t`Gỡ`, hint: "Delete", off: waiting || line.kind === "fixed", run: () => void remove(chosen.map((l) => l.name)) }],
     ];
   };
   const onKey = (e: React.KeyboardEvent) => {
@@ -674,64 +678,64 @@ export function App({ api }: { api: Api }) {
   if (!snap) return (
     <div className="app">
       <div className="stranded">
-        <p>{!stuck ? "Đang đọc danh sách mod" : note ? note.text : "Đọc danh sách mod lâu hơn bình thường"}</p>
-        {stuck && note?.detail && <details><summary>Chi tiết</summary>{note.detail}</details>}
+        <p>{!stuck ? t`Đang đọc danh sách mod` : note ? note.text : t`Đọc danh sách mod lâu hơn bình thường`}</p>
+        {stuck && note?.detail && <details><summary>{t`Chi tiết`}</summary>{note.detail}</details>}
         {stuck && <div className="buttons">
-          <button onClick={() => location.reload()}>Thử lại</button>
-          {offer && <button className="main" onClick={() => setAsk({ kind: "app", offer })}>Cập nhật app</button>}
+          <button onClick={() => location.reload()}>{t`Thử lại`}</button>
+          {offer && <button className="main" onClick={() => setAsk({ kind: "app", offer })}>{t`Cập nhật app`}</button>}
         </div>}
       </div>
       {appDialog}
     </div>
   );
 
-  const status = !installed ? (working ? "Đang cài" : snap.unfinished ? "Đang cài dở" : "Chưa có GAMMA")
-    : running ? "Game đang chạy"
-    : snap.busy === "mod_organizer" ? "Mod Organizer đang mở"
-    : snap.busy === "gamma_launcher" ? "GAMMA Launcher đang mở"
+  const status = !installed ? (working ? t`Đang cài` : snap.unfinished ? t`Đang cài dở` : t`Chưa có GAMMA`)
+    : running ? t`Game đang chạy`
+    : snap.busy === "mod_organizer" ? t`Mod Organizer đang mở`
+    : snap.busy === "gamma_launcher" ? t`GAMMA Launcher đang mở`
     : working ? work.title
-    : wrong.length ? `${wrong.length} mod đang trống`
-    : "Sẵn sàng vào Zone";
-  const under = !installed ? (working ? "Cứ để app mở cho tới khi xong." : snap.unfinished ? "Những gì đã tải vẫn còn, app làm nốt phần còn lại." : "Chưa có gì thì app tải và cài hết. Đã cài rồi thì chỉ cho app thư mục GAMMA, chơi được ngay.")
-    : running ? "Danh sách mod mở khóa lại khi thoát game."
-    : snap.busy ? "Đóng chương trình đó để chơi hoặc đổi mod ở đây."
-    : working ? (work.quiet ? "Cứ chơi trong lúc này. Đổi mod thì chờ xong." : "Chơi và đổi mod được lại khi việc này xong.")
-    : wrong.length ? "Game vẫn chạy được, nhưng sẽ thiếu đồ của các mod này."
-    : `${active}${findings ? ", không mod nào thiếu" : ""}.`;
+    : wrong.length ? t`${wrong.length} mod đang trống`
+    : t`Sẵn sàng vào Zone`;
+  const under = !installed ? (working ? t`Cứ để app mở cho tới khi xong.` : snap.unfinished ? t`Những gì đã tải vẫn còn, app làm nốt phần còn lại.` : t`Chưa có gì thì app tải và cài hết. Đã cài rồi thì chỉ cho app thư mục GAMMA, chơi được ngay.`)
+    : running ? t`Danh sách mod mở khóa lại khi thoát game.`
+    : snap.busy ? t`Đóng chương trình đó để chơi hoặc đổi mod ở đây.`
+    : working ? (work.quiet ? t`Cứ chơi trong lúc này. Đổi mod thì chờ xong.` : t`Chơi và đổi mod được lại khi việc này xong.`)
+    : wrong.length ? t`Game vẫn chạy được, nhưng sẽ thiếu đồ của các mod này.`
+    : `${active}${findings ? t`, không mod nào thiếu` : ""}.`;
   const mainButton = installed
     ? <button className="main" disabled={taken || (working && !work.quiet)} onClick={() => void play()}
-        onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)} onFocus={(e) => setNear(e.currentTarget.matches(":focus-visible"))} onBlur={() => setNear(false)}>{running ? "Đang chơi" : "Chơi"}</button>
-    : <button className="main" onClick={() => setTab("setup")}>{working ? "Xem" : snap.unfinished ? "Cài tiếp" : "Cài từ đầu"}</button>;
+        onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)} onFocus={(e) => setNear(e.currentTarget.matches(":focus-visible"))} onBlur={() => setNear(false)}>{running ? t`Đang chơi` : t`Chơi`}</button>
+    : <button className="main" onClick={() => setTab("setup")}>{working ? t`Xem` : snap.unfinished ? t`Cài tiếp` : t`Cài từ đầu`}</button>;
   const strip = installed && <Strip groups={marks} onPick={goTo} />;
   const seeTrouble = wrong.length > 0 && !snap.busy && !running && (
-    <button onClick={() => { setTab("mods"); setSearch(""); setShow("trouble"); }}>Xem mod trống</button>
+    <button onClick={() => { setTab("mods"); setSearch(""); setShow("trouble"); }}>{t`Xem mod trống`}</button>
   );
 
   const percent100 = working && log.step && log.step.total > 0 ? Math.min(100, Math.floor((log.step.done / log.step.total) * 100)) : null;
   const mine = people?.players.find((p) => p.name === people.me);
   const bar = tab === "sync" ? {
-    title: !people ? "List của bạn" : !people.me ? "Bạn chưa đăng nhập GitHub"
-      : people.invited ? "Bạn có lời mời chưa nhận" : people.mayPush === false ? "Bạn chỉ lấy list" : `List của ${people.me}`,
-    text: people && !people.me ? "Lấy list thì không cần. Chỉ người được mời vào repo mới đẩy list lên được."
-      : people?.invited ? "Bấm Accept trên trang GitHub, rồi quay lại đây là đẩy list được."
-      : people?.mayPush === false ? "Muốn đẩy thì nhờ chủ repo mời bạn ở Settings, Collaborators trên GitHub."
-      : mine ? `Đẩy lần cuối ${ago(mine.time)}, có ${mine.own} mod tự thêm.`
-      : "Bạn chưa đẩy list lần nào.",
-    action: people && !people.me ? <button className="main" disabled={working} onClick={() => void signIn()}>Đăng nhập GitHub</button>
-      : people?.invited ? <button className="main" disabled={working} onClick={() => void api.openRepo(true).catch(fail)}>Mở lời mời</button>
-      : <button className="main" disabled={working || !people || people.mayPush === false} onClick={askPush}>Đồng bộ lên GitHub</button>,
+    title: !people ? t`List của bạn` : !people.me ? t`Bạn chưa đăng nhập GitHub`
+      : people.invited ? t`Bạn có lời mời chưa nhận` : people.mayPush === false ? t`Bạn chỉ lấy list` : t`List của ${people.me}`,
+    text: people && !people.me ? t`Lấy list thì không cần. Chỉ người được mời vào repo mới đẩy list lên được.`
+      : people?.invited ? t`Bấm Accept trên trang GitHub, rồi quay lại đây là đẩy list được.`
+      : people?.mayPush === false ? t`Muốn đẩy thì nhờ chủ repo mời bạn ở Settings, Collaborators trên GitHub.`
+      : mine ? t`Đẩy lần cuối ${ago(mine.time)}, có ${mine.own} mod tự thêm.`
+      : t`Bạn chưa đẩy list lần nào.`,
+    action: people && !people.me ? <button className="main" disabled={working} onClick={() => void signIn()}>{t`Đăng nhập GitHub`}</button>
+      : people?.invited ? <button className="main" disabled={working} onClick={() => void api.openRepo(true).catch(fail)}>{t`Mở lời mời`}</button>
+      : <button className="main" disabled={working || !people || people.mayPush === false} onClick={askPush}>{t`Đồng bộ lên GitHub`}</button>,
   } : tab === "setup" ? {
-    title: working ? "Đang cài" : work?.state === "bad" ? "Chưa cài xong" : look?.problem ? "Chưa cài được ở đây" : look?.begun ? "Sẵn sàng cài tiếp" : "Sẵn sàng cài",
-    text: working ? (stopping ? "Đang dừng" : log.step ? `${log.step.title}${percent100 === null ? "" : `, ${percent100}%`}` : work.text)
-      : work?.state === "bad" ? work.text : look?.problem?.message ?? "Bấm một lần, app tải và cài hết các phần còn thiếu.",
-    action: working ? <button disabled={stopping} onClick={stop}>Dừng</button>
-      : <button className="main" disabled={!look || !!look.problem} onClick={() => void setup()}>{look?.begun ? "Cài tiếp" : "Cài"}</button>,
+    title: working ? t`Đang cài` : work?.state === "bad" ? t`Chưa cài xong` : look?.problem ? t`Chưa cài được ở đây` : look?.begun ? t`Sẵn sàng cài tiếp` : t`Sẵn sàng cài`,
+    text: working ? (stopping ? t`Đang dừng` : log.step ? `${say(log.step.title)}${percent100 === null ? "" : `, ${percent100}%`}` : work.text)
+      : work?.state === "bad" ? work.text : (look?.problem && say(look.problem.message)) ?? t`Bấm một lần, app tải và cài hết các phần còn thiếu.`,
+    action: working ? <button disabled={stopping} onClick={stop}>{t`Dừng`}</button>
+      : <button className="main" disabled={!look || !!look.problem} onClick={() => void setup()}>{look?.begun ? t`Cài tiếp` : t`Cài`}</button>,
   } : tab === "log" ? {
-    title: work?.title ?? "Chưa chạy việc gì",
-    text: !work ? "Nhật ký trống."
-      : working ? (stopping ? "Đang dừng" : log.step ? `${log.step.title}${percent100 === null ? "" : `, ${percent100}%`}` : work.text)
+    title: work?.title ?? t`Chưa chạy việc gì`,
+    text: !work ? t`Nhật ký trống.`
+      : working ? (stopping ? t`Đang dừng` : log.step ? `${say(log.step.title)}${percent100 === null ? "" : `, ${percent100}%`}` : work.text)
       : work.text,
-    action: working ? <button disabled={stopping} onClick={stop}>Dừng</button> : null,
+    action: working ? <button disabled={stopping} onClick={stop}>{t`Dừng`}</button> : null,
   } : { title: status, text: under, action: mainButton };
   // Only mods from the list of G.A.M.M.A. have an address to fetch them from again.
   const mendable = lines.some((l) => l.number !== null && trouble.has(l.name));
@@ -745,20 +749,20 @@ export function App({ api }: { api: Api }) {
     <div className="app" data-drop={dropping || undefined} data-arriving={arriving || undefined}>
       <Zone src={scene?.src ?? null} dim={!home && !dropping} live={home && !ask} near={near} dropping={dropping} busy={working} storm={running} />
       <nav className="top">
-        <strong>Anh Em Zone</strong>
+        <button className="name" title={t`Giới thiệu`} onClick={() => setAsk({ kind: "about" })}>Anh Em Zone</button>
         {(
           <div className="tabs" role="tablist">
-            {(installed ? TABS : FIRST_TABS).map(([value, text]) => (
+            {(installed ? tabs() : firstTabs()).map(([value, text]) => (
               <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>
-                {text}{value === (installed ? "log" : "setup") && working && <span className="tab-now">{percent100 === null ? "đang chạy" : `${percent100}%`}</span>}
+                {text}{value === (installed ? "log" : "setup") && working && <span className="tab-now">{percent100 === null ? t`đang chạy` : `${percent100}%`}</span>}
               </button>
             ))}
           </div>
         )}
         <span className="grow" />
-        <button className="icon" disabled={!snap.undo || waiting} aria-label="Hoàn tác" title={snap.undo ? `Hoàn tác: ${snap.undo}` : "Chưa có gì để hoàn tác"} onClick={undo}><Undo2 size={16} /></button>
-        <button className="icon" disabled={!snap.redo || waiting} aria-label="Làm lại" title={snap.redo ? `Làm lại: ${snap.redo}` : "Chưa có gì để làm lại"} onClick={redo}><Redo2 size={16} /></button>
-        <button className="icon" aria-label="Cài đặt" title="Cài đặt" onClick={() => setAsk({ kind: "settings" })}><Gear size={16} /></button>
+        <button className="icon" disabled={!snap.undo || waiting} aria-label={t`Hoàn tác`} title={snap.undo ? t`Hoàn tác: ${say(snap.undo)}` : t`Chưa có gì để hoàn tác`} onClick={undo}><Undo2 size={16} /></button>
+        <button className="icon" disabled={!snap.redo || waiting} aria-label={t`Làm lại`} title={snap.redo ? t`Làm lại: ${say(snap.redo)}` : t`Chưa có gì để làm lại`} onClick={redo}><Redo2 size={16} /></button>
+        <button className="icon" aria-label={t`Cài đặt`} title={t`Cài đặt`} onClick={() => setAsk({ kind: "settings" })}><Gear size={16} /></button>
       </nav>
 
       {home ? (
@@ -768,13 +772,13 @@ export function App({ api }: { api: Api }) {
           <div className="hero-strip">{fill}{strip}</div>
           <div className="buttons">
             {mainButton}{seeTrouble}
-            {!installed && !working && <button onClick={() => void choose()}>Đã có GAMMA</button>}
-            {!waiting && (installed ? newer || mendable : onlyApp) && <button onClick={() => (onlyApp && !mendable ? setAsk({ kind: "app", offer: onlyApp }) : void planUpdates())}>{newer ?? "Tải lại mod trống"}</button>}
-            {installed && working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}
+            {!installed && !working && <button onClick={() => void choose()}>{t`Đã có GAMMA`}</button>}
+            {!waiting && (installed ? newer || mendable : onlyApp) && <button onClick={() => (onlyApp && !mendable ? setAsk({ kind: "app", offer: onlyApp }) : void planUpdates())}>{newer ?? t`Tải lại mod trống`}</button>}
+            {installed && working && <button onClick={() => setTab("log")}>{t`Xem nhật ký`}</button>}
             <span className="grow" />
             <p className="where">{installed
-              ? <>{scene?.place && <b>{scene.place}</b>}{gammaName(gamma ?? "")}{razom && <><br />xrRazom {razom}</>}</>
-              : "Cài mod, sắp xếp mod và chơi, tất cả ở đây."}</p>
+              ? <>{scene?.place && <b>{say(scene.place)}</b>}{gammaName(gamma ?? "")}{razom && <><br />xrRazom {razom}</>}</>
+              : t`Cài mod, sắp xếp mod và chơi, tất cả ở đây.`}</p>
           </div>
         </main>
       ) : (
@@ -786,23 +790,23 @@ export function App({ api }: { api: Api }) {
           ) : tab === "setup" ? (
             <Setup look={look} step={log.step?.title} working={working} log={log.lines}
               problem={work?.state === "bad" ? { message: work.text, detail: work.detail ?? "" } : null}
-              onPlace={() => void settle(api.setupPlace())} onAnomaly={(from) => onAnomaly.current(from, null)} onPage={(page) => void api.setupPage(page).catch(fail)} />
+              onPlace={() => void settle(api.setupPlace())} onAnomaly={(from) => onAnomaly.current(from, null)} onPage={(page) => void api.openPage(page).catch(fail)} />
           ) : tab === "log" ? <Log lines={log.lines} /> : (
             <main className="mods">
               <div className="tools">
                 <label className="search"><Search size={14} />
-                  <input ref={searchBox} value={search} placeholder="Tìm mod" aria-label="Tìm mod" onChange={(e) => setSearch(e.target.value)} />
-                  {search && <button className="icon small" aria-label="Xóa ô tìm" title="Xóa ô tìm" onClick={() => setSearch("")}><X size={14} /></button>}
+                  <input ref={searchBox} value={search} placeholder={t`Tìm mod`} aria-label={t`Tìm mod`} onChange={(e) => setSearch(e.target.value)} />
+                  {search && <button className="icon small" aria-label={t`Xóa ô tìm`} title={t`Xóa ô tìm`} onClick={() => setSearch("")}><X size={14} /></button>}
                 </label>
-                <select aria-label="Lọc" value={show} onChange={(e) => setShow(e.target.value as Show)}>
-                  {FILTERS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                <select aria-label={t`Lọc`} value={show} onChange={(e) => setShow(e.target.value as Show)}>
+                  {filters().map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                 </select>
-                <button className="icon" disabled={narrowed || !groups.length} aria-label={anyOpen ? "Thu gọn hết" : "Mở hết"} title={anyOpen ? "Thu gọn hết" : "Mở hết"} onClick={() => openAll(!anyOpen)}>
+                <button className="icon" disabled={narrowed || !groups.length} aria-label={anyOpen ? t`Thu gọn hết` : t`Mở hết`} title={anyOpen ? t`Thu gọn hết` : t`Mở hết`} onClick={() => openAll(!anyOpen)}>
                   {anyOpen ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
                 </button>
-                <span className="quiet count grow">{narrowed ? `${rows.filter((r) => r.line.kind === "mod").length} mod khớp` : active}</span>
-                <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={14} />Thêm nhóm</button>
-                <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={14} />Cài mod</button>
+                <span className="quiet count grow">{narrowed ? t`${rows.filter((r) => r.line.kind === "mod").length} mod khớp` : active}</span>
+                <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={14} />{t`Thêm nhóm`}</button>
+                <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={14} />{t`Cài mod`}</button>
               </div>
               <div className="split">
                 <div className="list-side">
@@ -811,7 +815,7 @@ export function App({ api }: { api: Api }) {
                     onSelect={(names, from) => { setSelected(new Set(names)); setAnchor(from); }}
                     onToggle={toggle} onMove={move} onKey={onKey} onMenu={(line, x, y) => setMenu({ line, x, y })}
                     onOpen={openGroup} />
-                  {rows.length === 0 && <p className="nothing">{narrowed ? (show === "trouble" && !search ? "Không mod nào có vấn đề." : "Không có mod nào khớp.") : "Chưa có mod nào. Kéo file mod vào đây để cài."}</p>}
+                  {rows.length === 0 && <p className="nothing">{narrowed ? (show === "trouble" && !search ? t`Không mod nào có vấn đề.` : t`Không có mod nào khớp.`) : t`Chưa có mod nào. Kéo file mod vào đây để cài.`}</p>}
                 </div>
                 {chosen.length > 0 && (
                   <Details api={api} lines={lines} selected={chosen} locked={waiting} known={known} about={about} onPage={openPage} finding={chosen.length === 1 ? findings?.find((f) => f.name === chosen[0]!.name) : undefined}
@@ -829,25 +833,26 @@ export function App({ api }: { api: Api }) {
           </section>
         </div>
       )}
-      <section className="drop" aria-hidden={!dropping}><h2>{installed ? "Thả ra để cài" : "Thả ra để dùng"}</h2><p>{installed ? "File zip, 7z, rar, hoặc cả thư mục mod." : "File Anomaly-1.5.3-Full.2.7z, hoặc thư mục Anomaly đang có."}</p></section>
+      <section className="drop" aria-hidden={!dropping}><h2>{installed ? t`Thả ra để cài` : t`Thả ra để dùng`}</h2><p>{installed ? t`File zip, 7z, rar, hoặc cả thư mục mod.` : t`File Anomaly-1.5.3-Full.2.7z, hoặc thư mục Anomaly đang có.`}</p></section>
 
       {note && (
         <div ref={onTop} popover="manual" className={note.bad ? "note bad" : "note"} role={note.bad ? "alert" : "status"} key={note.id}>
-          <span>{note.text}{note.detail && <details><summary>Chi tiết</summary>{note.detail}</details>}</span>
-          {note.undo && snap.undo && <button onClick={() => { setNote(null); undo(); }}>Hoàn tác</button>}
-          <button className="icon small" aria-label="Đóng" title="Đóng" onClick={() => setNote(null)}><X size={14} /></button>
+          <span>{note.text}{note.detail && <details><summary>{t`Chi tiết`}</summary>{note.detail}</details>}</span>
+          {note.undo && snap.undo && <button onClick={() => { setNote(null); undo(); }}>{t`Hoàn tác`}</button>}
+          <button className="icon small" aria-label={t`Đóng`} title={t`Đóng`} onClick={() => setNote(null)}><X size={14} /></button>
         </div>
       )}
 
       {ask?.kind === "unpack" && (
-        <Dialog title="Đang mở file mod" progress={percent} actions={<button onClick={() => { stopped.current = true; queue.current = []; void api.stopPackage(); }}>Dừng</button>}>
+        <Dialog title={t`Đang mở file mod`} progress={percent} actions={<button onClick={() => { stopped.current = true; queue.current = []; void api.stopPackage(); }}>{t`Dừng`}</button>}>
           <p className="path">{ask.file}</p>
-          <p className="quiet">{percent === null ? "Đang đọc file" : `Đã giải nén ${percent}%`}</p>
+          <p className="quiet">{percent === null ? t`Đang đọc file` : t`Đã giải nén ${percent}%`}</p>
         </Dialog>
       )}
       {ask?.kind === "install" && <Install key={ask.view.id} api={api} start={ask.view} problem={ask.problem} onDone={finish} onCancel={cancelInstall} />}
+      {ask?.kind === "about" && <AboutApp snapshot={snap} onClose={() => setAsk(null)} onPage={(page) => void api.openPage(page).catch(fail)} />}
       {ask?.kind === "settings" && (
-        <Settings api={api} snapshot={snap} onClose={() => setAsk(null)} onFolder={() => void choose()}
+        <Settings api={api} snapshot={snap} onClose={() => setAsk(null)} onAbout={() => setAsk({ kind: "about" })} onFolder={() => void choose()}
           onOptions={(exe, spacewar) => void apply(api.setPlayOptions(exe, spacewar))} onGameSettings={() => launch(true)}
           onDeleteCopies={() => void apply(api.deleteOldCopies())}
           locked={waiting} news={news} onUpdate={() => void planUpdates()}
@@ -858,40 +863,40 @@ export function App({ api }: { api: Api }) {
       {ask?.kind === "take" && <TakeDialog preview={ask.preview} before={snap.take} onClose={() => { setAsk(null); setTab("sync"); }} onTake={(along) => void take(ask.preview, along)} />}
       {ask?.kind === "updates" && (
         <UpdatesDialog updates={ask.updates} snapshot={snap} others={(people?.players ?? []).flatMap((p) => (p.xrrazom && p.name !== people?.me ? [{ name: p.name, xrrazom: p.xrrazom }] : []))}
-          onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdates()} onLauncher={() => void api.openLauncherPage().catch(fail)}
+          onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdates()} onLauncher={() => void api.openPage("gamma").catch(fail)}
           onUpdate={(wanted) => void update(ask.updates, wanted)} />
       )}
       {appDialog}
       {ask?.kind === "list" && <ListDialog list={ask.list} onLater={() => putOff(ask.key)} onLook={() => { putOff(ask.key); void planTake(ask.list.by); }} />}
       {ask?.kind === "ready" && (
-        <Dialog title="Đã cài xong GAMMA" onClose={() => setAsk(null)}
-          actions={<><button onClick={() => setAsk(null)}>Để sau</button><button className="main" onClick={() => { setAsk(null); setTab("sync"); }}>Xem list của anh em</button></>}>
-          <p>Lấy list của một người bạn để có cùng mod và chơi chung với họ. Bản GAMMA gốc thì bấm Chơi là vào được luôn.</p>
+        <Dialog title={t`Đã cài xong GAMMA`} onClose={() => setAsk(null)}
+          actions={<><button onClick={() => setAsk(null)}>{t`Để sau`}</button><button className="main" onClick={() => { setAsk(null); setTab("sync"); }}>{t`Xem list của anh em`}</button></>}>
+          <p>{t`Lấy list của một người bạn để có cùng mod và chơi chung với họ. Bản GAMMA gốc thì bấm Chơi là vào được luôn.`}</p>
           {ask.ready.windows.length > 0 && <div className="notice bad">
-            <p>Windows còn thiếu {ask.ready.windows.map((p) => PARTS[p]).join(" và ")}, game có thể không mở được.</p>
-            {ask.ready.windows.map((p) => <button key={p} className="link" onClick={() => void api.setupPage(p).catch(fail)}>Tải {PARTS[p]}</button>)}
+            <p>{t`Windows còn thiếu ${ask.ready.windows.map((p) => PARTS[p]).join(t` và `)}, game có thể không mở được.`}</p>
+            {ask.ready.windows.map((p) => <button key={p} className="link" onClick={() => void api.openPage(p).catch(fail)}>{t`Tải ${PARTS[p]}`}</button>)}
           </div>}
           {ask.ready.left.length > 0 && <details className="names">
-            <summary>{ask.ready.left.length} mod chưa tải được, bấm Tải lại mod trống sau</summary>
-            <ul>{ask.ready.left.map((l) => <li key={l.name}>{l.name}: {l.why}</li>)}</ul>
+            <summary>{t`${ask.ready.left.length} mod chưa tải được, bấm Tải lại mod trống sau`}</summary>
+            <ul>{ask.ready.left.map((l) => <li key={l.name}>{l.name}: {say(l.why)}</li>)}</ul>
           </details>}
         </Dialog>
       )}
       {menu && chosen.length > 0 && <Menu key={`${menu.x} ${menu.y} ${menu.line.name}`} x={menu.x} y={menu.y} items={menuOf(menu.line)} onClose={closeMenu} />}
       {ask?.kind === "send" && <GroupPicker lines={lines} title={titles(ask.names)} onClose={() => setAsk(null)}
-        onPick={(before, group) => { setAsk(null); void send(ask.names, before, `Đã chuyển ${titles(ask.names)} tới ${group}.`); }} />}
+        onPick={(before, group) => { setAsk(null); void send(ask.names, before, t`Đã chuyển ${titles(ask.names)} tới ${group}.`); }} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (
-        <Dialog title={`${ask.list.length} mod đang trống`} onClose={() => setAsk(null)}
-          actions={<><button onClick={() => launch(false)}>Vẫn chơi</button><button className="main" onClick={() => { setAsk(null); setTab("mods"); setSearch(""); setShow("trouble"); }}>Xem mod</button></>}>
-          <p>Các mod này đang bật nhưng không có file, thường do tải hụt. Vào game sẽ thiếu đồ hoặc lỗi.</p>
-          <ul className="plain">{ask.list.slice(0, 8).map((f) => <li key={f.name}>{f.title}</li>)}{ask.list.length > 8 && <li className="quiet">và {ask.list.length - 8} mod nữa</li>}</ul>
+        <Dialog title={t`${ask.list.length} mod đang trống`} onClose={() => setAsk(null)}
+          actions={<><button onClick={() => launch(false)}>{t`Vẫn chơi`}</button><button className="main" onClick={() => { setAsk(null); setTab("mods"); setSearch(""); setShow("trouble"); }}>{t`Xem mod`}</button></>}>
+          <p>{t`Các mod này đang bật nhưng không có file, thường do tải hụt. Vào game sẽ thiếu đồ hoặc lỗi.`}</p>
+          <ul className="plain">{ask.list.slice(0, 8).map((f) => <li key={f.name}>{f.title}</li>)}{ask.list.length > 8 && <li className="quiet">{t`và ${ask.list.length - 8} mod nữa`}</li>}</ul>
         </Dialog>
       )}
       {ask?.kind === "name" && (
         <NameDialog line={ask.line} onClose={() => setAsk(null)} onDone={async (title) => {
           const { line, before } = ask;
-          const ok = await apply(line ? api.rename(line.name, title) : api.addGroup(title, before), line ? `Đã đổi tên thành ${title}.` : `Đã thêm nhóm ${title}.`);
+          const ok = await apply(line ? api.rename(line.name, title) : api.addGroup(title, before), line ? t`Đã đổi tên thành ${title}.` : t`Đã thêm nhóm ${title}.`);
           if (ok) { setAsk(null); setSelected(EMPTY); }
         }} />
       )}
@@ -903,10 +908,10 @@ function NameDialog(props: { line: Line | null; onClose: () => void; onDone: (ti
   const [title, setTitle] = useState(props.line?.title ?? "");
   const group = !props.line || props.line.kind === "separator";
   return (
-    <Dialog title={props.line ? "Đổi tên" : "Thêm nhóm"} onClose={props.onClose}
-      actions={<><button onClick={props.onClose}>Thôi</button><button className="main" type="submit" form="name" disabled={!title.trim()}>{props.line ? "Đổi tên" : "Thêm"}</button></>}>
+    <Dialog title={props.line ? t`Đổi tên` : t`Thêm nhóm`} onClose={props.onClose}
+      actions={<><button onClick={props.onClose}>{t`Thôi`}</button><button className="main" type="submit" form="name" disabled={!title.trim()}>{props.line ? t`Đổi tên` : t`Thêm`}</button></>}>
       <form id="name" onSubmit={(e) => { e.preventDefault(); void props.onDone(title.trim()); }}>
-        <label className="field">{group ? "Tên nhóm" : "Tên mod"}<input data-first value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="field">{group ? t`Tên nhóm` : t`Tên mod`}<input data-first value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} /></label>
       </form>
     </Dialog>
   );

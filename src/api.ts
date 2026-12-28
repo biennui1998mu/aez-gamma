@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { About, Conflicts, Extras, Finding, GameEvent, JobEvent, News, Offer, Page, PackageView, People, Problem, Pushed, Ready, SetupLook, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
+import { say, t } from "./lang";
 
 export type DropEvent = { kind: "over" } | { kind: "leave" } | { kind: "drop"; paths: string[] };
 
@@ -12,7 +13,8 @@ export interface Api {
   /** Null: the player closed the window for choosing. So too below. */
   setupPlace(): Promise<SetupLook | null>;
   setupAnomaly(from: "file" | "folder" | "net", path: string | null): Promise<SetupLook | null>;
-  setupPage(page: Page): Promise<void>;
+  /** Opens it in the browser. */
+  openPage(page: Page): Promise<void>;
   setupRun(): Promise<Ready>;
   chooseArchives(): Promise<string[]>;
   refresh(): Promise<Snapshot>;
@@ -57,7 +59,6 @@ export interface Api {
   updateApp(alone: boolean): Promise<void>;
   planUpdates(): Promise<Updates>;
   update(wanted: Wanted): Promise<Updated>;
-  openLauncherPage(): Promise<void>;
   stopJob(): Promise<void>;
   onJob(tell: (event: JobEvent) => void): () => void;
   onDrop(tell: (event: DropEvent) => void): () => void;
@@ -70,16 +71,16 @@ const later = (listening: Promise<() => void>) => () => void listening.then((sto
 
 const real: Api = {
   start: () => invoke("start"),
-  chooseFolder: () => invoke("choose_folder"),
+  chooseFolder: () => invoke("choose_folder", { title: t`Chọn thư mục GAMMA` }),
   setupLook: () => invoke("setup_look"),
-  setupPlace: () => invoke("setup_place"),
-  setupAnomaly: (from, path) => invoke("setup_anomaly", { from, path }),
-  setupPage: (page) => invoke("setup_page", { page }),
+  setupPlace: () => invoke("setup_place", { title: t`Chọn nơi cài, app tạo thư mục Anomaly và GAMMA trong đó` }),
+  setupAnomaly: (from, path) => invoke("setup_anomaly", { from, path, title: from === "file" ? t`Chọn file Anomaly-1.5.3-Full.2.7z` : t`Chọn thư mục Anomaly đang có` }),
+  openPage: (page) => invoke("open_page", { page }),
   setupRun: () => invoke("setup_run"),
   about: (name, net) => invoke("about", { name, net }),
   modPicture: (name, path) => invoke("mod_picture", { name, path }),
   openModPage: (name) => invoke("mod_page", { name }),
-  chooseArchives: () => invoke("choose_archives"),
+  chooseArchives: () => invoke("choose_archives", { title: t`Chọn file mod` }),
   refresh: () => invoke("refresh"),
   setOn: (names, on) => invoke("set_on", { names, on }),
   move: (names, before) => invoke("move_mods", { names, before }),
@@ -115,7 +116,6 @@ const real: Api = {
   updateApp: (alone) => invoke("app_update", { alone }),
   planUpdates: () => invoke("updates_plan"),
   update: (wanted) => invoke("updates_run", { wanted }),
-  openLauncherPage: () => invoke("open_launcher_page"),
   stopJob: () => invoke("stop_job"),
   onJob: (tell) => later(listen<JobEvent>("job", (e) => tell(e.payload))),
   onDrop: (tell) =>
@@ -130,12 +130,13 @@ const real: Api = {
   onGame: (tell) => later(listen<GameEvent>("game", (e) => tell(e.payload))),
 };
 
+/** Whatever went wrong, in the words of the player. */
 export function asProblem(error: unknown): Problem {
   if (error && typeof error === "object" && "message" in error) {
     const { message, detail } = error as Partial<Problem>;
-    return { message: String(message), detail: String(detail ?? "") };
+    return { message: say(String(message)), detail: say(String(detail ?? "")) };
   }
-  return { message: "App gặp lỗi khi làm việc này.", detail: String(error) };
+  return { message: t`App gặp lỗi khi làm việc này.`, detail: String(error) };
 }
 
 export const inApp = "__TAURI_INTERNALS__" in window;
@@ -144,5 +145,5 @@ export const inApp = "__TAURI_INTERNALS__" in window;
 export async function connect(): Promise<Api> {
   if (inApp) return real;
   if (import.meta.env.DEV) return (await import("./mock")).mock();
-  throw new Error("Trang này chỉ chạy trong Anh Em Zone Launcher.");
+  throw new Error(t`Trang này chỉ chạy trong Anh Em Zone Launcher.`);
 }

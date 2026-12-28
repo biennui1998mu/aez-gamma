@@ -57,6 +57,8 @@ Bổ sung 28/12/2026:
 15. Bộ cài app trong repo bị sửa, thiếu chữ ký, hoặc là bản cũ hơn thì app không nhận.
 17. Chọn một mod thì thấy mô tả và ảnh nếu file mod hoặc trang GitHub của nó có; mod có ghi trang gốc thì mở được trang đó. Danh sách thu gọn, mở hết được bằng một nút, và chuột phải vào hàng thì có các việc làm được với hàng đó.
 16. Chỉ cộng tác viên của repo mod đẩy được list. Màn Đồng bộ cho thấy có list của ai; người đẩy được thì thấy thêm ai có quyền đẩy. Lấy list thì không cần đăng nhập.
+18. Bấm tên app hoặc vào Cài đặt thì mở được Giới thiệu: ai làm app, bản đang dùng, giấy phép, mã nguồn, cảm ơn ai, và mọi tác giả có mod trong danh sách.
+19. Đổi ngôn ngữ trong Cài đặt thì mọi chữ của app đổi ngay, kể cả lỗi và nhật ký, trong lúc việc dài đang chạy cũng được. Mở lại app vẫn nhớ.
 
 ## Câu hỏi còn mở
 

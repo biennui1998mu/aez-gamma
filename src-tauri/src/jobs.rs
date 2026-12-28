@@ -574,12 +574,3 @@ pub async fn updates_run(app: AppHandle, wanted: Wanted) -> Result<Updated> {
     })
     .await
 }
-
-/// The G.A.M.M.A. Launcher only comes from places a program should not fetch programs from.
-#[tauri::command]
-pub async fn open_launcher_page(app: AppHandle) -> Result<()> {
-    work(app, |app, _| {
-        app.opener().open_url("https://github.com/Grokitach/Stalker_GAMMA/wiki/Installing-GAMMA", None::<&str>).map_err(|e| Error::with("Không mở được trình duyệt.", e))
-    })
-    .await
-}

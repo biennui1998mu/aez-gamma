@@ -2,6 +2,7 @@ import { Check, ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from "react";
 import { carried, dropBefore, gapAt, landing, offsetsOf, rowAt, type Row } from "./list";
 import type { Line } from "./types";
+import { t } from "./lang";
 
 export interface ListHandle {
   show(name: string): void;
@@ -123,7 +124,7 @@ export function ModList(props: {
       box.current!.setPointerCapture(start.id);
       const names = carried(lines, start.row, selected);
       const group = start.row.kind === "group";
-      const title = group || names.length === 1 ? start.row.line.title : `${names.length} mod`;
+      const title = group || names.length === 1 ? start.row.line.title : t`${names.length} mod`;
       update({ names, title, group, gap: gapUnder(e.clientY, group), x: e.clientX, y: e.clientY });
       return;
     }
@@ -175,7 +176,7 @@ export function ModList(props: {
       ref={box}
       className={drag ? "list dragging" : "list"}
       role="listbox"
-      aria-label="Danh sách mod"
+      aria-label={t`Danh sách mod`}
       aria-multiselectable="true"
       tabIndex={0}
       onKeyDown={props.onKey}
@@ -207,7 +208,7 @@ export function ModList(props: {
             return (
               <div key={line.name} className={`row ${marks}`} style={style} role="option" aria-selected={selected.has(line.name)}
                 onPointerDown={down} onClick={(e) => (e.detail === 2 ? props.onOpen(line.name) : props.onSelect([line.name], line.name))}>
-                <button className="icon small" aria-label={row.open ? "Thu gọn nhóm" : "Mở nhóm"} title={row.open ? "Thu gọn" : "Mở ra"}
+                <button className="icon small" aria-label={row.open ? t`Thu gọn nhóm` : t`Mở nhóm`} title={row.open ? t`Thu gọn` : t`Mở ra`}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); props.onOpen(line.name); }}>
                   {row.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </button>
@@ -219,7 +220,7 @@ export function ModList(props: {
           return (
             <div key={line.name} className={`row ${marks}`} style={style} role="option" aria-selected={selected.has(line.name)}
               title={line.name} onPointerDown={down} onClick={(e) => select(e, line.name)}>
-              <button className="tick" role="checkbox" aria-checked={line.on} aria-label={`Bật ${line.title}`} disabled={line.kind === "fixed" || props.locked}
+              <button className="tick" role="checkbox" aria-checked={line.on} aria-label={t`Bật ${line.title}`} disabled={line.kind === "fixed" || props.locked}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -228,8 +229,8 @@ export function ModList(props: {
                 {line.on && <Check size={10} strokeWidth={3} />}
               </button>
               <span className="row-title">{line.title}</span>
-              {props.trouble.has(line.name) && <span className="row-trouble"><TriangleAlert size={12} />{line.missing ? "Mất thư mục" : "Trống"}</span>}
-              {props.clash.has(line.name) && <span className="row-clash">{props.clash.get(line.name) ? "bị đè" : "đè lên"}</span>}
+              {props.trouble.has(line.name) && <span className="row-trouble"><TriangleAlert size={12} />{line.missing ? t`Mất thư mục` : t`Trống`}</span>}
+              {props.clash.has(line.name) && <span className="row-clash">{props.clash.get(line.name) ? t`bị đè` : t`đè lên`}</span>}
               <span className="row-author">{line.author}</span>
               <span className="row-number">{line.number}</span>
             </div>

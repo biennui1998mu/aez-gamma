@@ -4,6 +4,7 @@ import type { Api } from "./api";
 import { Dialog } from "./Dialog";
 import type { About, Line } from "./types";
 import { siteOf } from "./words";
+import { t } from "./lang";
 
 const NOTHING: About = { text: null, pictures: [], page: null, archive: null, same: false };
 /** Arrowing through the list should not read a mod at every stop. */
@@ -56,17 +57,17 @@ function Pictures(props: { api: Api; name: string; paths: string[] }) {
   const picture = shown?.path === path && <img src={shown.src} alt="" onError={() => drop(path)} />;
   const turn = paths.length > 1 && (
     <div className="turn">
-      <button className="icon small" aria-label="Ảnh trước" title="Ảnh trước" onClick={() => step(-1)}><ChevronLeft size={14} /></button>
+      <button className="icon small" aria-label={t`Ảnh trước`} title={t`Ảnh trước`} onClick={() => step(-1)}><ChevronLeft size={14} /></button>
       <span className="quiet">{place + 1}/{paths.length}</span>
-      <button className="icon small" aria-label="Ảnh sau" title="Ảnh sau" onClick={() => step(1)}><ChevronRight size={14} /></button>
+      <button className="icon small" aria-label={t`Ảnh sau`} title={t`Ảnh sau`} onClick={() => step(1)}><ChevronRight size={14} /></button>
     </div>
   );
   return (
     <div className="pictures">
-      <button className="frame" aria-label="Xem ảnh lớn" title="Xem ảnh lớn" onClick={() => setLarge(true)}>{picture}</button>
+      <button className="frame" aria-label={t`Xem ảnh lớn`} title={t`Xem ảnh lớn`} onClick={() => setLarge(true)}>{picture}</button>
       {turn}
-      {large && <Dialog wide title={`Ảnh ${place + 1} trên ${paths.length}`} onClose={() => setLarge(false)}
-        actions={<>{turn}<button data-first onClick={() => setLarge(false)}>Đóng</button></>}><div className="large">{picture}</div></Dialog>}
+      {large && <Dialog wide title={t`Ảnh ${place + 1} trên ${paths.length}`} onClose={() => setLarge(false)}
+        actions={<>{turn}<button data-first onClick={() => setLarge(false)}>{t`Đóng`}</button></>}><div className="large">{picture}</div></Dialog>}
     </div>
   );
 }
@@ -79,7 +80,7 @@ function Words(props: { text: string }) {
   return (
     <div className="words">
       <p ref={ref} className={all ? undefined : "short"}>{props.text}</p>
-      {cut && <button className="link" onClick={() => setAll(!all)}>{all ? "Thu gọn" : "Xem hết"}</button>}
+      {cut && <button className="link" onClick={() => setAll(!all)}>{all ? t`Thu gọn` : t`Xem hết`}</button>}
     </div>
   );
 }
@@ -91,7 +92,7 @@ export function AboutMod(props: { api: Api; name: string; about: About; onPage: 
     <>
       {about.pictures.length > 0 && <Pictures key={about.pictures.join()} api={api} name={name} paths={about.pictures} />}
       {about.text && <Words key={about.text} text={about.text} />}
-      {site && <button className="link page" onClick={props.onPage}><ExternalLink size={12} />{site === "web" ? "Mở trang mod" : `Xem trên ${site}`}</button>}
+      {site && <button className="link page" onClick={props.onPage}><ExternalLink size={12} />{site === "web" ? t`Mở trang mod` : t`Xem trên ${site}`}</button>}
     </>
   );
 }

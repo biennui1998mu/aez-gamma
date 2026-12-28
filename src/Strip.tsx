@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Mark } from "./list";
 import type { Line } from "./types";
+import { t } from "./lang";
 
 const GROUP_GAP = 4;
 /** With only a few mods the marks stay marks instead of turning into blocks. */
@@ -77,7 +78,7 @@ export function Strip(props: { groups: Mark[][]; onPick?: (name: string) => void
       {hover && (
         <span className="strip-name" style={{ left: Math.max(0, Math.min(hover.x, width)), translate: `${-(hover.x / (width || 1)) * 100}% 0` }}>
           {hover.line.title}
-          {!hover.line.on && <i> đang tắt</i>}
+          {!hover.line.on && <i>{t` đang tắt`}</i>}
         </span>
       )}
     </div>

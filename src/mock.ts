@@ -113,7 +113,7 @@ export function mock(): Api {
       look.archive = from === "file" ? "C:\\Users\\An\\Downloads\\Anomaly-1.5.3-Full.2.7z" : null;
       return wait(look);
     },
-    setupPage: () => refuse("Không mở được trình duyệt."),
+    openPage: () => refuse("Không mở được trình duyệt."),
     setupRun: async () => {
       look.begun = true;
       await play("Tải công cụ", [["command", "curl -L https://github.com/ModOrganizer2/modorganizer/releases/download/v2.5.2/Mod.Organizer-2.5.2.7z"]], 6);
@@ -240,7 +240,6 @@ export function mock(): Api {
       const done = (["gamma", "xrrazom", "app"] as const).filter((what) => wanted[what] && what !== failed?.what);
       return { snapshot: await change("Cập nhật xrRazom lên 1.6", (l) => l), done, failed, left: query.has("left") ? [{ name: "498- Smart Melee Targeting - Jack_Harris", why: "ModDB ngắt giữa chừng." }] : [] };
     },
-    openLauncherPage: () => refuse("Không mở được trình duyệt."),
     stopJob: () => { stopped = true; return wait(undefined); },
     onJob: (tell) => { tellJob = tell; return () => {}; },
     onDrop: (tell) => { tellDrop = tell; return () => {}; },

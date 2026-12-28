@@ -263,10 +263,11 @@ async fn start(app: AppHandle) -> Result<Start> {
     .await
 }
 
+/// `title`: of the window, in the language of the page.
 #[tauri::command]
-async fn choose_folder(app: AppHandle) -> Result<Option<Snapshot>> {
-    work(app, |app, state| {
-        let Some(folder) = app.dialog().file().set_title("Chọn thư mục GAMMA").blocking_pick_folder() else { return Ok(None) };
+async fn choose_folder(app: AppHandle, title: String) -> Result<Option<Snapshot>> {
+    work(app, move |app, state| {
+        let Some(folder) = app.dialog().file().set_title(&title).blocking_pick_folder() else { return Ok(None) };
         let folder = folder.into_path().map_err(|e| Error::with("Không mở được thư mục này.", e))?;
         let mut inner = state.lock();
         if setup::take_unfinished(app, &mut inner, &folder)? {
@@ -282,9 +283,9 @@ async fn choose_folder(app: AppHandle) -> Result<Option<Snapshot>> {
 
 /// Lets the player pick mods to install instead of dragging them.
 #[tauri::command]
-async fn choose_archives(app: AppHandle) -> Result<Vec<PathBuf>> {
-    work(app, |app, _| {
-        let files = app.dialog().file().set_title("Chọn file mod").add_filter("File mod", &["zip", "7z", "rar"]).blocking_pick_files();
+async fn choose_archives(app: AppHandle, title: String) -> Result<Vec<PathBuf>> {
+    work(app, move |app, _| {
+        let files = app.dialog().file().set_title(&title).add_filter("zip, 7z, rar", &["zip", "7z", "rar"]).blocking_pick_files();
         Ok(files.unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).collect())
     })
     .await
@@ -699,7 +700,7 @@ fn main() {
             play, set_play_options, show_folder, old_copies, delete_old_copies,
             jobs::stop_job, jobs::set_repo, jobs::open_repo, jobs::scene, jobs::sync_people, jobs::sign_in, jobs::sync_push,
             jobs::sync_plan, jobs::sync_take, jobs::updates_check, jobs::updates_plan, jobs::updates_run, jobs::app_check, jobs::app_update,
-            jobs::open_launcher_page, setup::setup_look, setup::setup_place, setup::setup_anomaly, setup::setup_page, setup::setup_run
+            setup::setup_look, setup::setup_place, setup::setup_anomaly, setup::open_page, setup::setup_run
         ])
         .on_window_event(|window, event| {
             // The download window is part of the app and goes with it.

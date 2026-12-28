@@ -226,6 +226,28 @@ Yêu cầu: "collapse/expand all, ảnh description, cần xem app mod organizer
 
 **Cài lại** chỉ có ở mod tự thêm và khi file gốc còn trên máy. App so cỡ file với lần cài trước; khác cỡ (một mod khác cùng tên file, như `main.zip` của GitHub) thì hộp thoại nói rõ trước khi thay. Mod của GAMMA có cách lắp riêng, dùng "Tải lại mod trống".
 
+## Giới thiệu và ngôn ngữ (28/12/2026, bản 0.8.0)
+
+Yêu cầu: "làm thêm mục kiểu about tác giả là tôi,.. gì đấy cho hay", "làm thêm cả đa ngôn ngữ".
+
+**Giới thiệu** chỉ ghi điều đã công khai: tên, tài khoản GitHub, link mã nguồn. Không có email, không có ảnh chân dung.
+
+**Ngôn ngữ.** Câu tiếng Việt nằm nguyên trong code và cũng là khóa để tra bản dịch, nên đọc code vẫn thấy ngay app nói gì.
+
+| Chỗ | Cách làm |
+|---|---|
+| Giao diện | đánh dấu bằng `t`: ``t`Thêm ${n} mod` `` tra khóa `Thêm {0} mod` trong `src/lang/en.ts` |
+| Phần Rust | vẫn trả câu tiếng Việt. Giao diện dịch lúc hiện, bằng `say(...)`: tra đúng câu trước, rồi tới câu có chỗ trống (`{0} chưa đẩy xong list nào.`), chỗ trống lại được dịch tiếp |
+| Số nhiều | `{0|s}` thêm s khi khác 1; `{0|is|are}` chọn một trong hai |
+| Hộp chọn file của Windows | giao diện gửi tiêu đề sang |
+| Thiếu bản dịch | hiện câu tiếng Việt, không bao giờ trống |
+
+Phần Rust không biết gì về ngôn ngữ: lịch sử hoàn tác ghi trên đĩa vẫn dịch được khi đổi tiếng, và không có hai bản của cùng một câu lỗi.
+
+**Kiểm:** `src/lang.test.ts` đọc toàn bộ mã nguồn (trang và Rust), báo lỗi khi có câu chưa dịch, câu chưa đánh dấu `t`, hoặc bản dịch thừa. Thêm một thứ tiếng là thêm một file và một dòng.
+
+**Chưa dịch:** "có gì mới" của mỗi bản phát hành, vì chỉ viết tiếng Việt.
+
 ## Còn lại
 
 - Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).

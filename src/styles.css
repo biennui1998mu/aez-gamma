@@ -79,7 +79,8 @@ input { user-select: text; cursor: text; }
     radial-gradient(ellipse 72% 62% at 0% 100%, rgb(18 17 14 / 0.6), transparent);
 }
 .top { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 var(--edge); }
-.top strong { font: 800 20px/1 var(--stencil); text-transform: uppercase; color: var(--tan); margin-right: 20px; }
+.top .name { font: 800 20px/1 var(--stencil); text-transform: uppercase; color: var(--tan); margin: 0 14px 0 -6px; padding: 6px; border-color: transparent; background: none; }
+.top .name:hover { color: var(--bone); background: none; }
 .tabs { display: flex; gap: 4px; }
 .tabs button { position: relative; border-color: transparent; background: none; color: var(--bone); padding: 6px 10px; text-shadow: 0 1px 4px var(--soot); }
 .tabs button:hover:not(:disabled) { background: rgb(240 230 210 / 0.08); }
@@ -296,7 +297,7 @@ input.wide { width: 100%; }
 .note:popover-open { display: flex; }
 .app:has(.hero) .note { bottom: auto; top: 64px; }
 .note.bad { border-left: 6px solid var(--rust); }
-.note button { border-color: rgb(18 17 14 / 0.3); padding: 4px 12px; }
+.note button { background: none; border-color: rgb(18 17 14 / 0.3); padding: 4px 12px; }
 .note button:hover:not(:disabled) { background: rgb(18 17 14 / 0.1); }
 .note button.icon { border-color: transparent; padding: 0; }
 .note details { font-size: 12px; user-select: text; overflow-wrap: anywhere; }
@@ -352,6 +353,25 @@ legend .quiet { font-weight: 400; }
 .switch i { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--ash); transition: transform 120ms; }
 [aria-checked="true"] > .switch { background: var(--bone); border-color: var(--bone); }
 [aria-checked="true"] > .switch i { background: var(--soot); transform: translateX(16px); }
+/* who made this */
+.contact { display: grid; grid-template-columns: 112px 1fr; gap: 20px; align-items: center; }
+.contact h3 { font: 800 30px/1.1 var(--stencil); text-transform: uppercase; color: var(--tan); margin-bottom: 6px; }
+.contact dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+.contact dt, .thanks dd { color: var(--ash); }
+.contact .link { gap: 6px; }
+dd { margin: 0; }
+.patch { position: relative; width: 112px; height: 112px; padding: 0; background: var(--soot); overflow: hidden; }
+.patch:hover:not(:disabled) { background: var(--soot); border-color: var(--ash); }
+.patch svg { width: 100%; height: 100%; }
+.arcs { fill: none; stroke: var(--tan); stroke-width: 54; stroke-linecap: round; transform-origin: 512px 512px; transition: transform 900ms var(--ease); }
+.way { fill: var(--amber); stroke: var(--amber); stroke-width: 40; stroke-linejoin: round; }
+.patch i { position: absolute; width: 180px; height: 180px; margin: -90px; border: 2px solid var(--bone); border-radius: 50%; pointer-events: none; animation: ring 700ms ease-out both; }
+@keyframes ring { from { transform: scale(0.05); opacity: 0.9; } to { transform: scale(1); opacity: 0; } }
+/* As tall as the longest of the sentences, so nothing below moves when they change. */
+.radio { min-height: 3lh; font-size: 15px; }
+.thanks { display: grid; gap: 8px; }
+.thanks dl { display: grid; gap: 4px; }
+.thanks dl > div { display: grid; grid-template-columns: 156px 1fr; gap: 12px; }
 .stranded { display: grid; place-content: center; justify-items: center; gap: 16px; height: 100%; padding: 48px; color: var(--ash); text-align: center; }
 .stranded .buttons { display: flex; gap: 8px; align-items: center; }
 

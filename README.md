@@ -35,6 +35,8 @@ Muốn tự cài bằng tay thì theo [hướng dẫn chính thức của G.A.M.
 - **Đồng bộ:** đẩy và lấy list mod, file mod tự thêm, cài đặt MCM và save qua một repo GitHub chung.
 - **Cập nhật từ một chỗ:** G.A.M.M.A., [xrRazom](https://github.com/Riabkov/xray-monolith-xrRazom) và chính app.
 
+App có tiếng Việt và tiếng Anh, đổi trong Cài đặt.
+
 App không kèm file nào của game hay của mod. Cảnh trong app lấy từ bản game đã cài trên máy.
 
 ## Cho người phát triển
@@ -51,7 +53,11 @@ npx tauri build      # bộ cài ở target/release/bundle/nsis
 
 **Phát hành bản mới:** tăng `version` trong `Cargo.toml`, thêm mục cùng số vào `CHANGELOG.md`, push `main`. GitHub tự kiểm, cài thử, ký và phát hành; app của mọi người tự báo. Push mà không tăng số thì chỉ kiểm.
 
+**Chữ trong app:** viết tiếng Việt ngay trong mã, chữ ở giao diện bọc bằng `t`, rồi thêm bản dịch vào `src/lang/en.ts`. Thiếu bản dịch nào thì `npm test` chỉ ra câu đó.
+
 - Yêu cầu: [docs/URD.md](docs/URD.md)
 - Kế hoạch và luật quyết định: [docs/PLANNING.md](docs/PLANNING.md)
 - Dữ kiện kỹ thuật: [docs/NOTES.md](docs/NOTES.md)
 - Giao diện: [docs/design/concept.md](docs/design/concept.md)
+
+Mã nguồn theo [GPL-3.0](LICENSE).
