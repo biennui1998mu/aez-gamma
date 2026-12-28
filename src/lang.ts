@@ -46,7 +46,8 @@ export function fill(text: string, values: readonly Value[]): string {
   return text.replace(/\{(\d+)(?:\|([^{}|]*))?(?:\|([^{}|]*))?\}/g, (_, at: string, one?: string, many?: string) => {
     const value = values[Number(at)] ?? "";
     if (one === undefined) return String(value);
-    const count = Number(value);
+    // Counts may come written out, as "1,234".
+    const count = Number(String(value).replace(/[.,]/g, ""));
     // A name in the place of a number, as in "Turn on Big mod", stands for one.
     const single = count === 1 || Number.isNaN(count);
     return many === undefined ? (single ? "" : one) : single ? one : many;
@@ -91,11 +92,23 @@ export function say(text: string): string {
     if (!answer) for (const { test, text: pattern } of patternsOf(now, book)) {
       const found = test.exec(text);
       if (!found) continue;
-      // What stands in a gap may itself be something the Rust side said.
-      answer = fill(pattern, found.slice(1).map(say));
+      answer = fill(pattern.replaceAll("!}", "}"), found.slice(1).map((value, i) => (pattern.includes(`{${i}!}`) ? sayLine(value) : value)));
       break;
     }
     said.set(text, answer ||= text);
   }
   return answer;
+}
+
+/** The same for an error as the Rust side writes it into the log: "the mod: what went wrong (the detail)". */
+export function sayLine(text: string): string {
+  const whole = say(text);
+  if (whole !== text || !BOOKS[now]) return whole;
+  const starts = [0, ...[...text.matchAll(/: /g)].map((m) => m.index + 2)].slice(0, 8);
+  const open = text.endsWith(")") ? text.indexOf(" (") : -1;
+  for (const end of open < 0 ? [text.length] : [text.length, open]) for (const start of starts) {
+    const part = text.slice(start, end), told = say(part);
+    if (told !== part) return text.slice(0, start) + told + (end < text.length ? ` (${say(text.slice(end + 2, -1))})` : "");
+  }
+  return text;
 }

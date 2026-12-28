@@ -1,5 +1,6 @@
 /** English. `PAGE`: what the window says, looked up by `t`. `CORE`: what the Rust side says, looked up by `say`.
- * `{0|s}` adds an s unless value 0 is 1; `{0|is|are}` picks one of the two. */
+ * `{0|s}` adds an s unless value 0 is 1; `{0|is|are}` picks one of the two.
+ * `{0!}`, in `CORE` only: what stands there is itself something the Rust side said, not a name. */
 
 export const PAGE: Readonly<Record<string, string>> = {
   // the main window
@@ -461,13 +462,21 @@ export const PAGE: Readonly<Record<string, string>> = {
 export const CORE: Readonly<Record<string, string>> = {
   // steps in the undo history
   "Bật {0}": "Turn on {0}",
+  "Bật nhóm {0}": "Turn on the group {0}",
   "Bật {0} mod": "Turn on {0} mod{0|s}",
   "Tắt {0}": "Turn off {0}",
+  "Tắt nhóm {0}": "Turn off the group {0}",
   "Tắt {0} mod": "Turn off {0} mod{0|s}",
   "Chuyển {0}": "Move {0}",
+  "Chuyển nhóm {0}": "Move the group {0}",
   "Chuyển {0} mod": "Move {0} mod{0|s}",
   "Gỡ {0}": "Remove {0}",
+  "Gỡ nhóm {0}": "Remove the group {0}",
   "Gỡ {0} mod": "Remove {0} mod{0|s}",
+  "Bật nhóm {0} ({1} mod)": "Turn on the group {0} ({1} mod{1|s})",
+  "Tắt nhóm {0} ({1} mod)": "Turn off the group {0} ({1} mod{1|s})",
+  "Chuyển nhóm {0} ({1} mod)": "Move the group {0} ({1} mod{1|s})",
+  "Gỡ nhóm {0} ({1} mod)": "Remove the group {0} ({1} mod{1|s})",
   "Cài {0}": "Install {0}",
   "Thay {0}": "Replace {0}",
   "nhóm {0}": "the group {0}",
@@ -529,7 +538,7 @@ export const CORE: Readonly<Record<string, string>> = {
   "Không mở được trình duyệt.": "Could not open the browser.",
 
   // archives and mods to install
-  "File này {0}, nên app không mở.": "This file {0}, so the app did not open it.",
+  "File này {0}, nên app không mở.": "This file {0!}, so the app did not open it.",
   "chứa đường dẫn trỏ ra ngoài thư mục mod": "contains paths that lead out of the mod folder",
   "chứa lối tắt trỏ đi nơi khác": "contains links that lead elsewhere",
   "File này có mật khẩu. Hãy giải nén ra rồi kéo thư mục vào.": "This file has a password. Unpack it yourself, then drop the folder here.",
@@ -574,7 +583,7 @@ export const CORE: Readonly<Record<string, string>> = {
   "Không đọc được file vừa tải.": "Could not read the downloaded file.",
   "Xem GAMMA có gì mới": "See what is new in GAMMA",
   "So với bản đang cài": "Compare with what is installed",
-  "Không lấy được danh sách tải có mã kiểm, dùng danh sách trong kho GAMMA. {0}": "Could not get the download list with checksums; using the one in GAMMA's repository. {0}",
+  "Không lấy được danh sách tải có mã kiểm, dùng danh sách trong kho GAMMA. {0}": "Could not get the download list with checksums; using the one in GAMMA's repository. {0!}",
   "Không đọc được danh sách mod GAMMA đã cài (mods.txt). Hãy chạy GAMMA Launcher một lần.": "Could not read the list of installed GAMMA mods (mods.txt). Run GAMMA Launcher once.",
   "Danh sách mới của GAMMA trông không đúng nên app không cập nhật. Hãy thử lại sau, hoặc dùng GAMMA Launcher.": "GAMMA's new list does not look right, so the app did not update. Try again later, or use GAMMA Launcher.",
   "Xem file đã tải sẵn": "Check what is already downloaded",
@@ -598,6 +607,26 @@ export const CORE: Readonly<Record<string, string>> = {
   "Không ghi được meta.ini.": "Could not write meta.ini.",
   "Danh sách G.A.M.M.A. ghi sai thư mục của mod này nên máy nào cài cũng trống.": "G.A.M.M.A.'s list names the wrong folder for this mod, so it is empty on every PC.",
 
+  "Xem GAMMA có những gì": "See what is in GAMMA",
+  "Danh sách tải của GAMMA trông không đúng nên app chưa cài gì. Hãy thử lại sau.": "GAMMA's download list does not look right, so nothing was installed. Try again later.",
+  "Không ghi được danh sách tải.": "Could not write the download list.",
+  "Tải kho của GAMMA": "Download GAMMA's repository",
+  "Không tạo được thư mục mods.": "Could not make the mods folder.",
+  "Lần trước máy tắt đột ngột, làm lại {0}": "The PC went off suddenly last time, doing {0} again",
+  "Không xóa được mod cài dở. Đóng các chương trình đang mở nó rồi làm lại.": "Could not delete a half-installed mod. Close the programs that have it open, then try again.",
+  "Lắp mod của GAMMA": "Put GAMMA's mods in place",
+  "Tải mod": "Download mods",
+  "ModDB ngừng trả lời nên app dừng lại. Kiểm tra mạng hoặc bật VPN, rồi bấm Cài tiếp. Những gì đã tải vẫn giữ.": "ModDB stopped answering, so the app stopped. Check your connection or turn on a VPN, then press Continue setup. What was downloaded is kept.",
+  "Giải nén nốt": "Unpack the rest",
+  "App gặp lỗi khi giải nén.": "The app ran into an error while unpacking.",
+  "Ổ đĩa sắp đầy nên app dừng lại. Dọn bớt chỗ rồi bấm Cài tiếp. Những gì đã tải vẫn giữ.": "The drive is almost full, so the app stopped. Free some space, then press Continue setup. What was downloaded is kept.",
+  "Không thay được mod cài dở. Đóng các chương trình đang mở nó rồi làm lại.": "Could not replace a half-installed mod. Close the programs that have it open, then try again.",
+  "Không đặt được mod vào chỗ. Phần mềm diệt virus có thể đang giữ file.": "Could not put a mod in place. Your antivirus may be holding a file.",
+  "Lắp vào game": "Put files into the game",
+  "Không ghi được vào thư mục game. Phần mềm diệt virus có thể đang giữ file.": "Could not write to the game folder. Your antivirus may be holding a file.",
+  "Đã cài xong nhưng chưa dọn được thư mục tạm. Bấm Cài tiếp lần nữa.": "Setup is done, but the temporary folder could not be cleared. Press Continue setup once more.",
+  "Không cất được file cũ. Đóng các chương trình đang mở nó rồi làm lại.": "Could not put an old file aside. Close the programs that have it open, then try again.",
+
   // git and GitHub
   "Không thấy Git. Hãy mở GAMMA Launcher một lần để nó tải Git về, hoặc cài Git for Windows.": "Git was not found. Open GAMMA Launcher once so it downloads Git, or install Git for Windows.",
   "Git dừng giữa chừng.": "Git stopped halfway.",
@@ -605,7 +634,7 @@ export const CORE: Readonly<Record<string, string>> = {
   "Không tạo được thư mục cho kho của GAMMA.": "Could not make the folder for GAMMA's repository.",
   "Git báo lỗi.": "Git reported an error.",
   "git fetch origin ({0} file, phần {1}/{2})": "git fetch origin ({0} file{0|s}, part {1}/{2})",
-  "{0} Thử lại.": "{0} Trying again.",
+  "{0} Thử lại.": "{0!} Trying again.",
   "Không chạy được Git.": "Could not run Git.",
   "Git trả lời không đọc được.": "Git gave an unreadable answer.",
   "GitHub không cho mở repo này. Repo có thể đang để riêng tư: hãy đăng nhập, và nhờ chủ repo mời tài khoản của bạn.": "GitHub does not let you open this repo. It may be private: sign in, and ask its owner to invite your account.",
@@ -674,7 +703,7 @@ export const CORE: Readonly<Record<string, string>> = {
   "Tên không được bắt đầu bằng + - * hoặc #.": "A name can't start with + - * or #.",
   "Danh sách mod (modlist.txt) bị hỏng nên app không đụng vào.": "The mod list (modlist.txt) is damaged, so the app leaves it alone.",
   "Không mở được thư mục mods.": "Could not open the mods folder.",
-  'Lần trước app bị tắt giữa chừng khi "{0}". Mọi thứ vừa được trả về như cũ, hãy làm lại thao tác.': 'The app was closed in the middle of "{0}". Everything was just put back as it was, so please do that again.',
+  'Lần trước app bị tắt giữa chừng khi "{0}". Mọi thứ vừa được trả về như cũ, hãy làm lại thao tác.': 'The app was closed in the middle of "{0!}". Everything was just put back as it was, so please do that again.',
   "Danh sách mod vừa được đổi ở ngoài app. Danh sách đã được đọc lại, hãy làm lại thao tác.": "The mod list was just changed outside the app. It has been read again, so please do that again.",
   "Đã có nhóm tên này.": "There is already a group with this name.",
   "Đã có mod tên này.": "There is already a mod with this name.",
@@ -729,7 +758,7 @@ export const CORE: Readonly<Record<string, string>> = {
   "File này không phải Anomaly-1.5.3-Full.2.7z, hoặc tải chưa xong. Đúng thì nó nặng 9,74 GB.": "This is not Anomaly-1.5.3-Full.2.7z, or it is not fully downloaded. The right file is 9.74 GB.",
   "Không mở được file này.": "Could not open this file.",
   "Không tạo được thư mục GAMMA.": "Could not make the GAMMA folder.",
-  "{0} Cài tiếp phần khác, cuối cùng app nhắc lại.": "{0} Going on with the rest; the app reminds you at the end.",
+  "{0} Cài tiếp phần khác, cuối cùng app nhắc lại.": "{0!} Going on with the rest; the app reminds you at the end.",
   "Anomaly ở {0} có {1} file mod riêng, trộn với GAMMA sẽ lỗi. App chưa đụng gì vào đó. Ở hàng Anomaly, bấm Tải bản sạch.": "The Anomaly in {0} has {1} mod file{1|s} of its own, which would clash with GAMMA. The app has not touched it. In the Anomaly row, press Download a clean copy.",
   "Đã cài xong.": "Setup is done.",
   "Đã cài xong, còn {0} mod chưa tải được.": "Setup is done, except for {0} mod{0|s} that could not be downloaded.",
@@ -775,7 +804,7 @@ export const CORE: Readonly<Record<string, string>> = {
   "GitHub không nhận file từ 100 MB: {0}/{1}": "GitHub takes no files of 100 MB or more: {0}/{1}",
   "xrRazom {0}: người khác sẽ tải bản này từ trang của tác giả": "xrRazom {0}: others will download it from the author's page",
   "File chạy của xrRazom trên máy này không giống bản phát hành nào của tác giả, nên không ghi vào list.": "The xrRazom programs on this PC match none of the author's releases, so they are not in the list.",
-  "Chưa ghi được bản xrRazom vào list: {0}": "The xrRazom version could not be put in the list: {0}",
+  "Chưa ghi được bản xrRazom vào list: {0}": "The xrRazom version could not be put in the list: {0!}",
   "Save {0} quá 100 MB hoặc có tên lạ, không đẩy lên.": "The save {0} is over 100 MB or has an unusual name, so it was not pushed.",
   "Đọc save và cài đặt": "Read saves and settings",
   "Cài đặt MCM": "MCM settings",
@@ -790,10 +819,10 @@ export const CORE: Readonly<Record<string, string>> = {
   "Có người khác đẩy lên liên tục nên chưa xong. Hãy bấm đồng bộ lại.": "Others kept pushing, so this did not finish. Sync again.",
   "Trên GitHub chưa có list nào.": "There is no list on GitHub yet.",
   "List của {0} có tên không hợp lệ nên app không lấy.": "{0}'s list has invalid names in it, so the app did not take it.",
-  'Hai máy chạy game dưới hai mã Steam khác nhau nên không mời được nhau. Muốn chơi chung thì {0} "Hiện là Spacewar trên Steam" trong Cài đặt.': 'The two PCs run the game under different Steam IDs, so they can\'t invite each other. To play together, {0} "Show as Spacewar on Steam" in Settings.',
+  'Hai máy chạy game dưới hai mã Steam khác nhau nên không mời được nhau. Muốn chơi chung thì {0} "Hiện là Spacewar trên Steam" trong Cài đặt.': 'The two PCs run the game under different Steam IDs, so they can\'t invite each other. To play together, {0!} "Show as Spacewar on Steam" in Settings.',
   "bật": "turn on",
   "tắt": "turn off",
-  "Chưa lấy được xrRazom: {0}": "Could not get xrRazom: {0}",
+  "Chưa lấy được xrRazom: {0}": "Could not get xrRazom: {0!}",
   "Đọc save": "Read the saves",
   "Tải file mod": "Download the mod files",
   "Lắp vào GAMMA": "Put it into GAMMA",

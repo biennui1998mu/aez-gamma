@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error a plain script, shared with the tools
 import { pageFiles, pageTexts, read, rustFiles, rustTexts, VIETNAMESE } from "../scripts/texts.mjs";
-import { fill, say, setLang, t } from "./lang";
+import { fill, say, sayLine, setLang, t } from "./lang";
 import { CORE, PAGE } from "./lang/en";
 
 const pages = (pageFiles() as string[]).map((path) => ({ path, ...(pageTexts(path, read(path)) as { marked: string[]; bare: string[]; early: string[] }) }));
@@ -11,7 +11,7 @@ const holes = (text: string) => [...new Set([...text.matchAll(/\{(\d+)/g)].map((
 /** Words of the page that are not for reading, or the same in every language. */
 const KEPT = ["công cụ", "Tiếng Việt", "Sơn"];
 /** What the Rust side writes into files and into the repo. */
-const WRITTEN = /^(# |sync\()/;
+const WRITTEN = /^(# |sync\(|\.aez\/)/;
 /** First halves of steps in the undo history; the name of the mod or the player follows. */
 const joined = (text: string) => `${text} {0}` in CORE;
 
@@ -24,7 +24,7 @@ describe("the English translation", () => {
   });
   it("covers every text of the Rust side", () => {
     expect(rust.filter((text) => !(text in CORE) && !joined(text) && !WRITTEN.test(text))).toEqual([]);
-    const own = (key: string) => rust.includes(key) || rust.includes(key.replace(/ \{0\}( mod)?$/, ""));
+    const own = (key: string) => rust.includes(key) || rust.includes(key.replace(/( nhóm)? \{0\}( mod| \(\{1\} mod\))?$/, ""));
     expect(Object.keys(CORE).filter((key) => !own(key))).toEqual([]);
   });
   it("keeps every value and leaves no Vietnamese behind", () => {
@@ -67,6 +67,20 @@ describe("t and say", () => {
     expect(say("Chưa cài được DirectX của Microsoft. Cài tiếp phần khác, cuối cùng app nhắc lại.")).toBe("Could not install Microsoft's DirectX. Going on with the rest; the app reminds you at the end.");
     expect(say("File này chứa lối tắt trỏ đi nơi khác, nên app không mở.")).toMatch(/^This file contains links/);
     expect(say("Chưa lấy được xrRazom: tác giả đã gỡ bản 1.6 khỏi trang của họ.")).toBe("Could not get xrRazom: the author took version 1.6 off their page.");
+  });
+  it("leave names alone, even those that are words of the app", () => {
+    setLang("en");
+    expect(say("Thêm nhóm Mod mới")).toBe("Add group Mod mới");
+    expect(say("Bật Thay súng AK")).toBe("Turn on Thay súng AK");
+    expect(say("Chuyển nhóm Vũ khí (5 mod)")).toBe("Move the group Vũ khí (5 mods)");
+    expect(t`Thêm ${"1,234"} mod`).toBe("Add 1,234 mods");
+  });
+  it("find an error inside a line of the log", () => {
+    setLang("en");
+    expect(sayLine("12- Súng: mới - A: Không tạo được thư mục mods. (os error 5)")).toBe("12- Súng: mới - A: Could not make the mods folder. (os error 5)");
+    expect(sayLine("Không tạo được thư mục mods. (os error 5)")).toBe("Could not make the mods folder. (os error 5)");
+    expect(sayLine("290- Snow - B: Trang ModDB của Snow không đưa file ra.")).toBe("290- Snow - B: The ModDB page of Snow does not give out the file.");
+    expect(sayLine("fatal: unable to access (x)")).toBe("fatal: unable to access (x)");
   });
   it("leave alone what they do not know", () => {
     setLang("en");

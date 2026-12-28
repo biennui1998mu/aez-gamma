@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { parseSync } from "vite";
 
 export const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]|\b(?:xong|thay|xem|theo|cho|trong|chung)\b/i;
-const files = (dir, end) => readdirSync(dir).filter((f) => f.endsWith(end) && !/\.test\.|^mock\./.test(f)).map((f) => `${dir}/${f}`);
+const files = (dir, end, options) => readdirSync(dir, options).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(end) && !/\.test\.|^mock\./.test(f)).map((f) => `${dir}/${f}`);
 
 /** Every text literal of a Rust file outside its tests, with `{}` and `{name}` as `{0}`, `{1}`... */
 export function rustTexts(code) {
@@ -46,6 +46,6 @@ export function pageTexts(path, code) {
   return { marked, bare, early };
 }
 
-export const rustFiles = () => ["crates/core/src", "src-tauri/src"].flatMap((dir) => files(dir, ".rs"));
+export const rustFiles = () => ["crates/core/src", "src-tauri/src"].flatMap((dir) => files(dir, ".rs", { recursive: true }));
 export const pageFiles = () => [...files("src", ".tsx"), ...files("src", ".ts")];
 export const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
