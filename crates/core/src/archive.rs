@@ -105,7 +105,17 @@ impl SevenZip {
         command
     }
 
+    /// What is in it. An archive without a single file is refused.
     pub fn list(&self, archive: &Path) -> Result<Vec<Item>> {
+        let items = self.items(archive)?;
+        if items.iter().all(|i| i.folder) {
+            return Err(Error::new("File này trống, chỉ có thư mục mà không có file nào."));
+        }
+        Ok(items)
+    }
+
+    /// The same, with archives that hold nothing but folders. Some authors take a mod back that way.
+    pub fn items(&self, archive: &Path) -> Result<Vec<Item>> {
         let out = self.command().args(["l", "-slt", "-ba", "-sccUTF-8", "--"]).arg(archive).output()
             .explain("Không chạy được 7-Zip.")?;
         let text = String::from_utf8_lossy(&out.stdout);
@@ -113,9 +123,6 @@ impl SevenZip {
             return Err(Error::new("File này có mật khẩu. Hãy giải nén ra rồi kéo thư mục vào."));
         }
         let items = parse_listing(&text)?;
-        if !items.is_empty() && items.iter().all(|i| i.folder) {
-            return Err(Error::new("File này trống, chỉ có thư mục mà không có file nào."));
-        }
         if items.is_empty() {
             return Err(Error::with(
                 "File này hỏng, tải chưa xong, hoặc không phải zip, 7z hay rar.",

@@ -403,9 +403,22 @@ impl Repo {
         Ok(found)
     }
 
-    /// Writes blobs that are already here to `dir`, one file named after each fingerprint.
+    /// Writes blobs that are already here to `dir`, one file named after each fingerprint,
+    /// with the line ends Git for Windows would give them.
     pub fn write_out(&self, wanted: &[String], dir: &Path, job: &Job) -> Result<()> {
-        self.write_from(wanted, None, dir, job)
+        fs::create_dir_all(dir).explain("Không tạo được thư mục tạm.")?;
+        self.read_blobs(wanted, None, |sha, from, size| {
+            job.check()?;
+            let mut bytes = Vec::with_capacity(size as usize);
+            from.read_to_end(&mut bytes).explain("Git dừng giữa chừng.")?;
+            if bytes.len() as u64 != size {
+                return Err(Error::new("Git dừng giữa chừng."));
+            }
+            let bytes = hash::for_windows(&bytes).unwrap_or(bytes);
+            let part = dir.join(format!("{sha}.part"));
+            fs::write(&part, bytes).explain("Không ghi được file tạm. Ổ đĩa có thể đã đầy.")?;
+            crate::journal::rename_patiently(&part, &dir.join(sha)).explain("Không ghi được file tạm.")
+        })
     }
 
     fn write_from(&self, wanted: &[String], objects: Option<&Path>, dir: &Path, job: &Job) -> Result<()> {

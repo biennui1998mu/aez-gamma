@@ -45,6 +45,43 @@ pub fn of_file(path: &Path) -> Result<String> {
     Ok(hex(&sha.finalize()))
 }
 
+/// What Git for Windows makes of a file when it checks it out, by its own rule (`core.autocrlf`).
+/// The G.A.M.M.A. Launcher installs such files, and co-op compares configs byte by byte.
+/// `None`: the file stays as it is.
+pub fn for_windows(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (mut lines, mut printable, mut other) = (0, 0usize, 0usize);
+    for (i, byte) in bytes.iter().enumerate() {
+        match byte {
+            // Windows or old Mac line ends, or no text at all.
+            b'\r' | 0 => return None,
+            b'\n' => lines += 1,
+            0x1a if i + 1 == bytes.len() => {}
+            8 | b'\t' | 0x1b | 0x0c | 32..=126 | 128.. => printable += 1,
+            _ => other += 1,
+        }
+    }
+    if lines == 0 || printable >> 7 < other {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() + lines);
+    for byte in bytes {
+        if *byte == b'\n' {
+            out.push(b'\r');
+        }
+        out.push(*byte);
+    }
+    Some(out)
+}
+
+/// Whether these bytes are what `for_windows` makes of the file with this fingerprint.
+pub fn is_for_windows(bytes: &[u8], sha: &str) -> bool {
+    if of_bytes(bytes) == sha {
+        return for_windows(bytes).is_none();
+    }
+    let plain = without_cr(bytes);
+    of_bytes(&plain) == sha && for_windows(&plain).is_some_and(|b| b == bytes)
+}
+
 /// Text files come with Windows or Unix line ends depending on who unpacked them.
 pub fn without_cr(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());

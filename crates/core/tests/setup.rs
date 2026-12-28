@@ -55,9 +55,15 @@ impl World {
         ]);
         let mods: Vec<String> = [(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e")].iter().map(|(id, letter)| {
             let file = world_pack(&format!("{id}.zip"), &[(&format!("Main/gamedata/{letter}.ltx"), letter), ("Main/gamedata/over.ltx", "archive")]);
-            format!("https://www.moddb.com/addons/start/{id}\tMain\t - X\t {}\thttps://p/{id}\t{id}.zip\t{:x}", letter.to_uppercase(), md5::compute(fs::read(file).unwrap()))
+            // The real list has lines that begin the folder with a slash.
+            let slash = if *id == 3 { "\\" } else { "" };
+            format!("https://www.moddb.com/addons/start/{id}\t{slash}Main\t - X\t {}\thttps://p/{id}\t{id}.zip\t{:x}", letter.to_uppercase(), md5::compute(fs::read(file).unwrap()))
         }).collect();
-        fs::write(at("list.txt"), format!(" Group\n{}\n", mods.join("\n"))).unwrap();
+        // Its author took the mod back and left an archive with an empty folder.
+        fs::create_dir_all(at("src/6.zip/Gone/gamedata")).unwrap();
+        let gone = world_pack("6.zip", &[]);
+        let gone = format!("https://www.moddb.com/addons/start/6\tGone\t - X\t F\thttps://p/6\t6.zip\t{:x}", md5::compute(fs::read(gone).unwrap()));
+        fs::write(at("list.txt"), format!(" Group\n{}\n{gone}\n", mods.join("\n"))).unwrap();
 
         let commit = |repo: &str, files: &[(&str, &str)]| {
             let dir = at("remote").join(repo);
@@ -75,12 +81,12 @@ impl World {
         };
         commit("Stalker_GAMMA", &[("old", "history")]);
         commit("Stalker_GAMMA", &[
-            ("G.A.M.M.A/modpack_data/modlist.txt", "# x\n+G.A.M.M.A. Own\n-Nowhere\n+6- E - X\n+5- D - X\n+4- C - X\n+3- B - X\n+2- A - X\n-1- Group_separator\n"),
+            ("G.A.M.M.A/modpack_data/modlist.txt", "# x\n+G.A.M.M.A. Own\n-Nowhere\n-7- F - X\n+6- E - X\n+5- D - X\n+4- C - X\n+3- B - X\n+2- A - X\n-1- Group_separator\n"),
             ("G.A.M.M.A/modpack_data/modpack_maker_list.txt", "unused"),
             (&format!("{ADDONS}/2- A - X/gamedata/over.ltx"), "GAMMA's"),
-            (&format!("{ADDONS}/G.A.M.M.A. Own/gamedata/own.ltx"), "own"), (&format!("{ADDONS}/G.A.M.M.A. Own/meta.ini"), ""),
+            (&format!("{ADDONS}/G.A.M.M.A. Own/gamedata/own.ltx"), "own"), (&format!("{ADDONS}/G.A.M.M.A. Own/gamedata/lines.ltx"), "a\nb\n"), (&format!("{ADDONS}/G.A.M.M.A. Own/meta.ini"), ""),
             ("G.A.M.M.A/modpack_patches/bin/AnomalyDX11AVX.exe", "GAMMA's exe"), ("G.A.M.M.A/modpack_patches/appdata/user.ltx", "GAMMA's settings"),
-            ("G.A.M.M.A/modpack_patches/gamedata/configs/g.ltx", "g"), ("G.A.M.M.A_definition_version.txt", "920"),
+            ("G.A.M.M.A/modpack_patches/gamedata/configs/g.ltx", "g"), ("G.A.M.M.A/modpack_patches/bin/dxgi.dll", "ReShade"), ("G.A.M.M.A_definition_version.txt", "920"),
         ]);
         commit("gamma_large_files_v2", &[("Big mod/gamedata/big.ltx", "big")]);
         commit("teivaz_anomaly_gunslinger", &[("README.md", "no guns")]);
@@ -159,11 +165,13 @@ fn from_nothing_to_ready() {
     let world = World::new();
     assert_eq!(setup::look(&world.order).game, Game::Wanted);
     assert!(world.run().unwrap().is_empty());
-    assert_eq!(world.visited(), "277404 1 2 3 4 5");
+    assert!(world.game("bin/dxgi.dll").is_none(), "ReShade is not switched on for anybody");
+    assert_eq!(world.root("mods/G.A.M.M.A. Own/gamedata/lines.ltx").as_deref(), Some("a\r\nb\r\n"), "as the G.A.M.M.A. Launcher writes it");
+    assert_eq!(world.visited(), "277404 1 2 3 4 5 6");
 
     let store = world.opened();
     let shown: Vec<String> = store.lines().iter().map(|l| format!("{}{}", if l.on { '+' } else { '-' }, l.name)).collect();
-    assert_eq!(shown, ["-1- Group_separator", "+2- A - X", "+3- B - X", "+4- C - X", "+5- D - X", "+6- E - X", "+G.A.M.M.A. Own", "-Big mod"],
+    assert_eq!(shown, ["-1- Group_separator", "+2- A - X", "+3- B - X", "+4- C - X", "+5- D - X", "+6- E - X", "-7- F - X", "+G.A.M.M.A. Own", "-Big mod"],
         "without the line that has no files anywhere");
     assert!(store.broken().is_empty());
     assert_eq!(store.inst.gamma_version().as_deref(), Some("920"));
@@ -195,14 +203,14 @@ fn goes_on_where_it_was_stopped() {
     assert!(setup::is_unfinished(&world.order.root));
     let look = setup::look(&world.order);
     assert_eq!((look.game, look.tools), (Game::Here, true));
-    assert!(look.mods.is_some_and(|(done, all)| done <= 3 && all == 5), "{:?}", look.mods);
+    assert!(look.mods.is_some_and(|(done, all)| done <= 3 && all == 6), "{:?}", look.mods);
 
     // Meanwhile G.A.M.M.A. changes its list: this installation stays with the one it began with.
     let list = fs::read_to_string(&world.sources.list).unwrap();
     fs::write(&world.sources.list, list.replace("\t A\t", "\t Other\t")).unwrap();
     *world.stop_at.lock().unwrap() = None;
     assert!(world.run().unwrap().is_empty());
-    assert_eq!(world.visited(), "4 5", "what was fetched is not fetched again");
+    assert_eq!(world.visited(), "4 5 6", "what was fetched is not fetched again");
     assert!(world.root("mods/2- A - X/gamedata/a.ltx").is_some());
     world.order.begun = true;
     assert!(world.opened().broken().is_empty());
@@ -218,7 +226,7 @@ fn a_power_cut_costs_only_the_last_mods() {
     fs::write(world.order.root.join(".aez/setup/running"), "").unwrap();
     *world.stop_at.lock().unwrap() = None;
     assert!(world.run().unwrap().is_empty());
-    assert_eq!(world.visited(), "5");
+    assert_eq!(world.visited(), "5 6");
     assert_eq!(world.root("mods/3- B - X/gamedata/b.ltx").as_deref(), Some("b"));
     assert!(!world.order.root.join(".aez/trash").exists(), "its own work is not worth keeping twice");
 }
@@ -239,7 +247,7 @@ fn a_dead_link_is_named_and_a_dead_site_ends_it() {
     assert_eq!(world.visited(), "277404 1 2 3 4");
     // The same three again are three dead links, not a dead site, or this would never end.
     assert_eq!(world.run().unwrap().len(), 3);
-    assert_eq!(world.visited(), "2 3 4 5");
+    assert_eq!(world.visited(), "2 3 4 5 6");
 }
 
 #[test]
@@ -251,7 +259,7 @@ fn takes_the_archive_the_player_has() {
     setup::check_archive(&own, &world.sources).unwrap();
     world.order.archive = Some(own.clone());
     assert!(world.run().unwrap().is_empty());
-    assert_eq!(world.visited(), "1 2 3 4 5");
+    assert_eq!(world.visited(), "1 2 3 4 5 6");
     assert!(own.is_file(), "the player's own file stays");
 
     let mut world = World::new();
@@ -273,7 +281,7 @@ fn takes_the_game_the_player_has_unless_it_was_changed() {
     put(world.order.game.join("appdata/user.ltx"), "my settings");
     put(world.order.game.join("appdata/savedgames/one.scop"), "my save");
     assert!(world.run().unwrap().is_empty());
-    assert_eq!(world.visited(), "1 2 3 4 5");
+    assert_eq!(world.visited(), "1 2 3 4 5 6");
     assert_eq!(world.game("appdata/savedgames/one.scop").as_deref(), Some("my save"));
     assert_eq!(world.game("appdata/user.ltx").as_deref(), Some("GAMMA's settings"));
     assert_eq!(world.game(".aez/trash/goc/appdata/user.ltx").as_deref(), Some("my settings"));
@@ -311,7 +319,7 @@ fn goes_on_after_a_stop_while_the_game_moves_in() {
     assert_eq!(setup::look(&world.order).game, Game::Wanted);
     *world.stop_at.lock().unwrap() = None;
     assert!(world.run().unwrap().is_empty());
-    assert_eq!(world.visited(), "1 2 3 4 5");
+    assert_eq!(world.visited(), "1 2 3 4 5 6");
 }
 
 #[test]

@@ -350,7 +350,7 @@ fn a_mod_without_files_is_mended() {
     let (preview, left) = world.update(&list).unwrap();
     assert_eq!((preview.mended, left.len()), (vec!["2- A - X".to_string()], 0));
     assert_eq!(world.mod_file("2- A - X/gamedata/a.ltx").unwrap(), "a1");
-    assert_eq!(world.mod_file("2- A - X/gamedata/over.ltx").unwrap(), "over1\nx\n");
+    assert_eq!(world.mod_file("2- A - X/gamedata/over.ltx").unwrap(), "over1\r\nx\r\n");
     assert_eq!(world.mod_file("2- A - X/gamedata/big.ogg").unwrap(), "big 1");
 }
 
@@ -367,4 +367,27 @@ fn the_other_launcher_may_run_in_between() {
     git(&clone, &["pull", "-q", "origin", "main"]);
     put(world.root().join("mods/Tweaks/gamedata/configs/t.ltx"), "t3");
     assert!(world.update(&list).unwrap().0.nothing);
+}
+
+#[test]
+fn line_ends_are_those_of_git_for_windows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut texts: Vec<Vec<u8>> = [
+        &b""[..], b"one line", b"a\nb\n", b"a\r\nb\r\n", b"a\r\nb\n", b"a\rb\n", b"a\0b\n", b"\xcf\xf0\xe8\n\xe2\n", b"a\n\x1a", b"a\x1a\n", b"\x01\n", b"a\tb\x0c\x1b\x08\n", b"\x7f\n",
+    ].iter().map(|t| t.to_vec()).collect();
+    // On both sides of how much may be unprintable: one in 128.
+    texts.extend([127, 128, 255, 256].map(|n| [&vec![b'x'; n][..], b"\x02\n"].concat()));
+    for (i, text) in texts.iter().enumerate() {
+        put(tmp.path().join(format!("{i}.ltx")), text);
+    }
+    git(tmp.path(), &["init", "-q"]);
+    git(tmp.path(), &["-c", "core.autocrlf=false", "add", "-A"]);
+    git(tmp.path(), &["commit", "-qm", "x"]);
+    for (i, text) in texts.iter().enumerate() {
+        fs::remove_file(tmp.path().join(format!("{i}.ltx"))).unwrap();
+        git(tmp.path(), &["checkout", "-q", "--", &format!("{i}.ltx")]);
+        let checked_out = fs::read(tmp.path().join(format!("{i}.ltx"))).unwrap();
+        assert_eq!(aez_core::hash::for_windows(text).unwrap_or_else(|| text.clone()), checked_out, "{i}: {text:?}");
+        assert!(aez_core::hash::is_for_windows(&checked_out, &aez_core::hash::of_bytes(text)), "{i}");
+    }
 }

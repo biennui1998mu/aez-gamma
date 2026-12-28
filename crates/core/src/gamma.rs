@@ -64,14 +64,20 @@ pub fn rows(text: &str) -> Vec<Row> {
             return None;
         }
         let mut dirs: Vec<String> = Vec::new();
-        for dir in cell(1).split(':').map(str::trim).filter(|d| !d.is_empty() && *d != "0") {
+        // Some lines begin the folder with a slash, as if it were a drive's.
+        for dir in cell(1).split(':').map(|d| d.trim().trim_start_matches(['/', '\\'])).filter(|d| !d.is_empty() && *d != "0") {
             if !dirs.iter().any(|d| d == dir) {
                 dirs.push(dir.to_string());
             }
         }
+        // One line has a space where the tab before the checksum belongs.
+        let (mut file, mut md5) = (cell(5), cell(6).to_lowercase());
+        if let Some((name, sum)) = file.clone().rsplit_once(' ').filter(|(_, s)| md5.is_empty() && s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())) {
+            (file, md5) = (name.trim().to_string(), sum.to_lowercase());
+        }
         Some(Row {
             number: i + 1, line: line.to_string(), url: cell(0), dirs, author: cell(2), title: cell(3), page: cell(4),
-            file: cell(5), md5: cell(6).to_lowercase(), size: None,
+            file, md5, size: None,
         })
     }).collect()
 }
@@ -334,7 +340,8 @@ fn place(clone: &str, path: &str, game: &Path, guns: &str) -> Option<(Option<Str
                 let (folder, _) = rest.split_once('/')?;
                 return Some((Some(folder.to_string()), format!("mods/{rest}")));
             }
-            let rest = path.strip_prefix("G.A.M.M.A/modpack_patches/")?;
+            // ReShade loads by these two. G.A.M.M.A.'s own launcher takes them away again, so whoever has them wanted them.
+            let rest = path.strip_prefix("G.A.M.M.A/modpack_patches/").filter(|r| !["bin/dxgi.dll", "bin/d3d9.dll"].contains(&r.to_lowercase().as_str()))?;
             Some((None, format!("{}/{rest}", game.to_string_lossy().replace('\\', "/"))))
         }
         "teivaz_anomaly_gunslinger" => {
@@ -935,12 +942,13 @@ pub fn clear_shaders(inst: &Instance) {
 /// Unpacks an archive and keeps the folders the list asks for, the later over the earlier.
 pub fn unpack(seven: &SevenZip, archive: &Path, work: &Path, to: &Path, row: &Row, job: &Job) -> Result<()> {
     let _ = fs::remove_dir_all(work);
-    let items = seven.list(archive)?;
+    let items = seven.items(archive)?;
+    let nothing = items.iter().all(|i| i.folder);
     crate::package::check_room(to, 2 * items.iter().map(|i| i.size).sum::<u64>())?;
     seven.unpack(archive, &items, work, job.stop, &|_| {})?;
     // What the archive has at its top always comes along.
     pick(work, to)?;
-    for dir in &row.dirs {
+    for dir in row.dirs.iter().filter(|_| !nothing) {
         let Some(from) = safe_path(dir).map(|d| work.join(d)) else {
             return Err(Error::with("Danh sách GAMMA ghi thư mục không hợp lệ cho mod này.", dir));
         };
@@ -984,6 +992,13 @@ fn pour(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_odd_lines_of_the_real_list() {
+        let list = rows("https://x/main.zip\t\\M-main:\\M-main\\patch:/M-main/more\t - A\t Mags\thttps://p\nhttps://x/main.zip\t0\t - B\t Screens\thttps://p\tscreens v1.zip 9B60ACAF459a82185cbfbd517209a37f\n");
+        assert_eq!(list[0].dirs, ["M-main", "M-main\\patch", "M-main/more"]);
+        assert_eq!((list[1].file.as_str(), list[1].md5.as_str()), ("screens v1.zip", "9b60acaf459a82185cbfbd517209a37f"));
+    }
 
     #[test]
     fn reads_the_version_of_the_launcher() {

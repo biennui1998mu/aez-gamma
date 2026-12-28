@@ -43,6 +43,9 @@
 - **`meta.ini` ghi sau cùng** trong mỗi mod, nên có nó là mod đã xong. Mất điện thì file ghi trong hai phút cuối có thể rỗng dù có tên: file `.aez\setup\running` còn sót lại thì app làm lại các mod xong trong hai phút cuối, theo giờ ghi trong `ours.txt`.
 - **`profiles\G.A.M.M.A\modlist.txt` ghi cuối cùng,** là dấu "đã cài xong". Chưa có file này thì `Instance::open` từ chối.
 - **Anomaly đang chơi so với bản gốc:** `tools\checksums.md5` có 85 dòng. Trên máy đã chơi, file `db` khớp hết; khác là `fsgame.ltx`, 8 file `bin\AnomalyDX*.exe`, `bin\soft_oal.dll`. Nên chỉ xét các file `db`. GAMMA đặt 201 file vào `gamedata` của game.
+- **File chữ trong kho GAMMA là LF, GAMMA Launcher ghi ra CRLF** (Git `autocrlf=true`). App tự đổi theo đúng luật của Git (`hash::for_windows`), để config giống từng byte với người cài bằng GAMMA Launcher.
+- **`bin\dxgi.dll`, `bin\d3d9.dll` (ReShade) có trong kho nhưng app không đặt vào game:** GAMMA Launcher xóa hai file này, máy anh Sơn cũng không có.
+- **`mods.txt` thật có dòng lạ:** ba dòng ghi thư mục bắt đầu bằng `\` (207, 282, 340), một dòng dùng dấu cách thay tab trước mã md5 (282). Mod 456 "FDDA Redone Fixes" là file nén chỉ có thư mục rỗng (147 byte), GAMMA để tắt; app coi là đã cài, không báo thiếu.
 - ModDB chỉ đưa file Anomaly qua trang `/downloads/start/277404`, có Cloudflare, không tải nối được.
 - Máy Windows cần thêm `vcruntime140_1`, `msvcp140`, `concrt140` (Visual C++) và `d3dx9_43`, `d3dx11_43`, `D3DCompiler_43` (DirectX June 2010). Link của Microsoft không có mã cố định, nên app kiểm chữ ký số. Đã cài thử cả hai trên máy Windows sạch của GitHub (`thu-windows.yml`): máy đó thiếu DirectX, cài xong thì đủ.
 - `GIT_NO_LAZY_FETCH` chỉ có từ Git 2.45. Bản kèm trong GAMMA RC3 là 2.43.

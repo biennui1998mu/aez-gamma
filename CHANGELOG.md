@@ -8,6 +8,8 @@ Mỗi bản một mục, tên mục đúng bằng số trong `Cargo.toml`. Các 
 - Đã tải sẵn Anomaly thì chỉ file hoặc thư mục cho app, không tải lại
 - Đang cài mà tắt máy thì mở lại bấm Cài tiếp
 - Máy không tự ngủ khi app đang tải hoặc đồng bộ
+- Cập nhật GAMMA không còn bỏ sót Mags Redux, GAMMA Loading Screens và Black Market
+- File của GAMMA ghi ra giống từng byte với GAMMA Launcher, để chơi co-op không lệch config
 
 ## 0.5.1
 

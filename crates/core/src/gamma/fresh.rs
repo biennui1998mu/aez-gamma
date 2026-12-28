@@ -312,7 +312,7 @@ impl Fresh {
         let game = &self.inst.game_dir;
         let base = self.base();
         let rel = |blob: &Blob| blob.to.strip_prefix(&base).unwrap_or(&blob.to).to_string();
-        let same = |blob: &Blob| fs::read(game.join(rel(blob))).is_ok_and(|bytes| hash::of_bytes(&bytes) == blob.sha);
+        let same = |blob: &Blob| fs::read(game.join(rel(blob))).is_ok_and(|bytes| hash::is_for_windows(&bytes, &blob.sha));
         let files: Vec<&Blob> = self.laid.values().filter(|(folder, _)| folder.is_none()).map(|(_, b)| b).filter(|b| !same(b)).collect();
         let ready = game.join(".aez/setup");
         let _ = fs::remove_dir_all(&ready);
