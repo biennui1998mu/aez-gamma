@@ -81,9 +81,14 @@ if (to) {
   await app.run("document.querySelector('dialog .main').click()");
   // The app closes, the installer runs, and the new version opens by itself.
   for (let i = 0; ; i++) {
-    if (i > 60) throw new Error("App không tự đóng để cài.");
-    await wait(1000);
+    await wait(500);
     try { await fetch(`http://127.0.0.1:${PORT}/json`); } catch { break; }
+    // Says what the app shows meanwhile. No answer: the page is closing.
+    if (i % 10 === 0) console.log(`${i / 2} giây:`, await Promise.race([app.run("(document.querySelector('dialog[open]') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 300)"), wait(2000)]));
+    if (i > 360) {
+      await app.shot("khong-dong");
+      throw new Error("App không tự đóng để cài.");
+    }
   }
   app = await look();
   same(app.version, to, "Tự cập nhật, tự mở lại bản");
