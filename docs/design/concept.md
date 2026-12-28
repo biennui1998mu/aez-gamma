@@ -30,7 +30,7 @@ Chơi                                       Mod, Đồng bộ, Nhật ký
 - **Màn Nhật ký:** chữ chạy của git, curl, 7-Zip, đúng như chúng in ra.
 - Việc dài bắt đầu thì app tự chuyển sang Nhật ký. Chuyển đi chỗ khác được; khi đó phần trăm hiện ngay trên thẻ Nhật ký.
 - **Kéo file vào:** PDA lùi đi, dị thường dời ra giữa và mạnh lên, hiện "Thả ra để cài". Ở màn nào cũng vậy.
-- Cửa sổ 1120 × 740, nhỏ nhất 820 × 560. Hẹp hơn 1000 px thì lề PDA còn 12 và bảng chi tiết đè lên danh sách.
+- Cửa sổ 1120 × 740, nhỏ nhất 820 × 460, tự thu lại cho vừa màn hình (laptop 1366 × 768 phóng 150% chỉ còn khoảng 911 × 470). Hẹp hơn 1000 px thì lề PDA còn 12 và bảng chi tiết đè lên danh sách.
 
 ## Cảnh sống (chi tiết đáng nhớ của app)
 
