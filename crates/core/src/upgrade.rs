@@ -5,6 +5,7 @@ use crate::fomod::{FileState, Fomod};
 use crate::ini;
 use crate::instance::Instance;
 use crate::job::{Job, Tone};
+use crate::journal::Move;
 use crate::modlist::key;
 use crate::package::{Package, Plan as Contents, RECORD};
 use crate::razom::{crc_of, Change, Found, Piece, Razom, Shop};
@@ -40,6 +41,10 @@ pub struct Preview {
     pub day: String,
     pub old: Option<String>,
     pub own_build: bool,
+    /// The release here is gone from the page, and might even be the newer one.
+    pub unsure: bool,
+    /// The mod is switched off, and stays so.
+    pub off: bool,
     /// Not installed so far.
     pub fresh: bool,
     /// Files that change in the game folder.
@@ -146,7 +151,7 @@ fn files_in(dir: &Path) -> Vec<String> {
 pub fn check(shop: &Shop, inst: &Instance, steam: Option<&str>, job: &Job) -> Result<State> {
     let here = shop.here(&inst.game_dir, steam, job)?;
     let new = match &here {
-        Found::Release(_) => shop.newer(&here)?.map(|(r, _)| r.version().to_string()),
+        Found::Release(_) => shop.newer(&here)?.filter(|n| n.sure).map(|n| n.razom.version().to_string()),
         // Nobody asked for xrRazom, or somebody builds it: neither wants to hear about releases.
         Found::None | Found::Other => None,
     };
@@ -159,10 +164,10 @@ pub fn plan(shop: &Shop, inst: &Instance, lines: &[Line], steam: Option<&str>, j
     job.say("Xem bản xrRazom mới nhất trên trang của tác giả");
     let here = shop.here(&inst.game_dir, steam, job)?;
     let was = match &here { Found::Release(r) => Some(r.clone()), _ => None };
-    let (razom, day) = match shop.newer(&here)? {
-        Some(found) => found,
+    let (razom, day, sure) = match shop.newer(&here)? {
+        Some(newer) => (newer.razom, newer.day, newer.sure),
         // The programs are the newest ones, but the mod may have been left behind.
-        None => match &was { Some(r) => (r.clone(), String::new()), None => return Ok(None) },
+        None => match &was { Some(r) => (r.clone(), String::new(), true), None => return Ok(None) },
     };
     let razom = Razom { app_id: None, ..razom };
     let same = was.as_ref().is_some_and(|w| w.sha256 == razom.sha256);
@@ -172,7 +177,8 @@ pub fn plan(shop: &Shop, inst: &Instance, lines: &[Line], steam: Option<&str>, j
         return Err(unknown());
     }
     let before = match was.as_ref().filter(|_| !same) {
-        Some(was) => shop.all_pieces(was)?.map(|p| Files::of(&p)),
+        // The release here may be gone from the page. Then only the preview says less.
+        Some(was) => shop.all_pieces(was).ok().flatten().map(|p| Files::of(&p)),
         None => None,
     };
     job.check()?;
@@ -184,7 +190,7 @@ pub fn plan(shop: &Shop, inst: &Instance, lines: &[Line], steam: Option<&str>, j
     let change = if same { None } else { shop.change(&razom, &inst.game_dir, steam, laid, job)? };
 
     let mut preview = Preview {
-        version: razom.version().into(), day, old: was.as_ref().map(|w| w.version().to_string()), own_build: here == Found::Other, fresh: here == Found::None,
+        version: razom.version().into(), day, old: was.as_ref().map(|w| w.version().to_string()), own_build: here == Found::Other, unsure: !sure, fresh: here == Found::None,
         files: change.as_ref().map_or(0, |c| c.files), mod_name: old.clone().unwrap_or_else(|| MOD_NAME.into()), bytes: shop.to_download(&razom), ..Preview::default()
     };
     if let (Some(name), Some(before)) = (&old, &before) {
@@ -200,6 +206,7 @@ pub fn plan(shop: &Shop, inst: &Instance, lines: &[Line], steam: Option<&str>, j
         let changed: Vec<&String> = files.all.keys().filter(|rel| !before.as_ref().is_some_and(|b| b.same(&files, rel))).collect();
         let above = lines[at + 1..].iter().filter(|l| l.kind == Kind::Mod && l.on && !l.missing).map(|l| (l.title.clone(), inst.mod_dir(&l.name)));
         let above: Vec<(String, PathBuf)> = above.chain([("overwrite".to_string(), inst.overwrite_dir())]).collect();
+        preview.off = !lines[at].on;
         preview.over = above.par_iter().filter_map(|(name, dir)| {
             let mut files: Vec<String> = changed.iter().filter(|rel| dir.join(rel).is_file()).map(|rel| rel.to_string()).collect();
             files.sort_unstable();
@@ -226,51 +233,89 @@ fn answer(fomod: &mut Fomod, files: FileState) {
     }
 }
 
+/// A change of xrRazom that only has to be put in place.
+pub struct Made {
+    id: u64,
+    ready: PathBuf,
+    game_ready: PathBuf,
+    moves: Vec<Move>,
+}
+
+/// What `Plan::make` needs to know about the store, so that the store is free meanwhile.
+pub struct Place {
+    inst: Instance,
+    id: u64,
+    ready: PathBuf,
+    files: Box<dyn Fn(&str) -> &'static str + Send>,
+}
+
+impl Place {
+    pub fn of(store: &mut Store) -> Result<Self> {
+        store.prepare()?;
+        let id = store.next_id();
+        Ok(Self { inst: store.inst.clone(), id, ready: store.ready_dir(id), files: Box::new(store.file_state()) })
+    }
+}
+
 impl Plan {
+    /// Tells one release from another: what is put in must be what the player saw.
+    pub fn target(&self) -> &str {
+        &self.razom.sha256
+    }
     pub fn fetch(&self, shop: &Shop, job: &Job) -> Result<()> {
         shop.bring(&self.razom, job).map(|_| ())
     }
 
-    /// Puts it in. Everything is made ready first, so that a failure changes nothing.
-    pub fn apply(&self, shop: &Shop, store: &mut Store, job: &Job) -> Result<()> {
-        store.prepare()?;
+    /// Makes everything ready, which takes a while and changes nothing yet.
+    pub fn make(&self, shop: &Shop, place: Place, job: &Job) -> Result<Made> {
+        let Place { inst, id, ready, files } = place;
         let archive = shop.bring(&self.razom, job)?;
-        let inst = store.inst.clone();
-        let id = store.next_id();
-        let (ready, game_ready) = (store.ready_dir(id), inst.game_dir.join(".aez/ready").join(id.to_string()));
+        let game_ready = inst.game_dir.join(".aez/ready").join(id.to_string());
         let title = "Chuẩn bị mod xrRazom";
         job.step(title, 0, 100);
         let mut package = Package::open(&inst, id, &archive, job.stop, &|percent| job.step(title, u64::from(percent), 100))?;
-        let result = self.mod_ready(&mut package, store, &inst, &ready).and_then(|()| {
-            let moves = match &self.change {
-                Some(change) => shop.moves(change, &inst, id, &game_ready, job)?,
-                None => vec![],
-            };
+        let moves = self.mod_ready(&mut package, &files, &inst, &ready).and_then(|()| {
             job.check()?;
-            job.step("Lắp xrRazom", 0, 0);
-            store.put_in_with(id, &self.preview.mod_name, moves, Some(format!("{UPGRADE_LABEL} {}", self.razom.version())))
+            match &self.change {
+                Some(change) => shop.moves(change, &inst, id, &game_ready, job),
+                None => Ok(vec![]),
+            }
         });
         package.close();
-        if let Err(e) = result {
-            store.drop_ready(&ready);
-            store.drop_ready(&game_ready);
+        match moves {
+            Ok(moves) => Ok(Made { id, ready, game_ready, moves }),
+            Err(e) => {
+                let _ = fs::remove_dir_all(&ready);
+                let _ = fs::remove_dir_all(&game_ready);
+                Err(e)
+            }
+        }
+    }
+
+    /// Puts it in, as one change.
+    pub fn put(&self, shop: &Shop, store: &mut Store, made: Made, job: &Job) -> Result<()> {
+        let label = format!("{UPGRADE_LABEL} {}", self.razom.version());
+        // From here on it is quick, and stopping would only leave work behind.
+        job.step("Lắp xrRazom", 0, 0);
+        if let Err(e) = store.put_in_with(made.id, &self.preview.mod_name, made.moves, Some(label)) {
+            store.drop_ready(&made.ready);
+            store.drop_ready(&made.game_ready);
             return Err(e);
         }
-        let _ = fs::remove_dir_all(&game_ready);
-        shop.done(&self.razom, &inst.game_dir);
-        crate::gamma::clear_shaders(&inst);
+        let _ = fs::remove_dir_all(&made.game_ready);
+        shop.done(&self.razom, &store.inst.game_dir);
+        crate::gamma::clear_shaders(&store.inst);
         job.log(Tone::Good, format!("xrRazom đã lên bản {}.", self.razom.version()));
         Ok(())
     }
 
     /// Puts the mod together with the author's own installer, and checks that nothing is missing.
-    fn mod_ready(&self, package: &mut Package, store: &Store, inst: &Instance, ready: &Path) -> Result<()> {
-        let files = store.file_state();
+    fn mod_ready(&self, package: &mut Package, files: FileState, inst: &Instance, ready: &Path) -> Result<()> {
         let changed = |detail: String| Error::with(
             format!("Bộ cài của xrRazom {} đã khác các bản trước nên app chưa tự cài được. Hãy tải nó về rồi kéo vào app để tự chọn.", self.razom.version()), detail);
         let Contents::Questions(fomod) = &mut package.plan else { return Err(changed("no questions".into())) };
-        answer(fomod, &files);
-        package.build(ready, &files)?;
+        answer(fomod, files);
+        package.build(ready, files)?;
         if let Some(rel) = self.files.lacks(ready) {
             return Err(changed(rel.clone()));
         }

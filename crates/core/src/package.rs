@@ -227,9 +227,8 @@ fn copy_folder(source: &Path, work: &Path, stop: &AtomicBool, progress: &dyn Fn(
 }
 
 /// Makes sure the files are on the disk itself before the journal says the mod is in.
-fn flush(dir: &Path) {
+pub(crate) fn flush(files: Vec<PathBuf>) {
     use rayon::prelude::*;
-    let files: Vec<PathBuf> = walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
     files.par_iter().for_each(|path| {
         // A file that cannot be flushed is still installed; Windows writes it out by itself soon after.
         if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
@@ -380,7 +379,7 @@ impl Package {
         fs::write(ready.join("meta.ini"), ini::new_meta(&self.source.to_string_lossy(), None)).explain("Không ghi được thông tin mod.")?;
         let record = serde_json::to_vec_pretty(&record).explain("Không ghi được thông tin mod.")?;
         fs::write(ready.join(RECORD), record).explain("Không ghi được thông tin mod.")?;
-        flush(ready);
+        flush(walkdir::WalkDir::new(ready).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect());
         Ok(())
     }
 

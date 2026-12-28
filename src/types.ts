@@ -209,6 +209,10 @@ export interface XrrazomPreview {
   day: string;
   old: string | null;
   ownBuild: boolean;
+  /** The release here is gone from the author's page and might even be the newer one. */
+  unsure: boolean;
+  /** The mod is switched off, and stays so. */
+  off: boolean;
   fresh: boolean;
   files: number;
   modName: string;

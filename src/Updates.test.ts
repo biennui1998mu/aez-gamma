@@ -3,7 +3,7 @@ import type { News, Updates, XrrazomPreview } from "./types";
 import { firstChoice, newsOf } from "./Updates";
 
 const nothing: News = { gamma: false, xrrazom: { here: "1.6", ownBuild: false, new: null }, app: null, launcher: null };
-const xrrazom: XrrazomPreview = { version: "1.6", day: "2026-12-26", old: "1.5", ownBuild: false, fresh: false, files: 1, modName: "x", bytes: 1, edited: [], over: [] };
+const xrrazom: XrrazomPreview = { version: "1.6", day: "2026-12-26", old: "1.5", ownBuild: false, unsure: false, off: false, fresh: false, files: 1, modName: "x", bytes: 1, edited: [], over: [] };
 const none: Updates = { gamma: null, xrrazom: null, app: null, launcher: null, troubles: [] };
 
 describe("newer versions", () => {
@@ -21,5 +21,6 @@ describe("newer versions", () => {
     expect(firstChoice({ ...none, xrrazom })).toEqual({ gamma: false, xrrazom: true, app: false });
     expect(firstChoice({ ...none, xrrazom: { ...xrrazom, fresh: true } }).xrrazom).toBe(false);
     expect(firstChoice({ ...none, xrrazom: { ...xrrazom, ownBuild: true } }).xrrazom).toBe(false);
+    expect(firstChoice({ ...none, xrrazom: { ...xrrazom, unsure: true } }).xrrazom).toBe(false);
   });
 });

@@ -83,6 +83,15 @@ pub struct Shop {
     page: OnceLock<Vec<Release>>,
 }
 
+/// A release worth going to.
+pub struct Newer {
+    pub razom: Razom,
+    /// The day it came out, as `2026-12-26`.
+    pub day: String,
+    /// Not sure: what is here is gone from the page, and nobody wrote down how old it was.
+    pub sure: bool,
+}
+
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
@@ -210,19 +219,29 @@ impl Shop {
 
     /// The newest release for everybody, when it is newer than the one here, and its day.
     /// Days are compared and not names: builds for trying out have names without an order.
-    pub fn newer(&self, here: &Found) -> Result<Option<(Razom, String)>> {
+    pub fn newer(&self, here: &Found) -> Result<Option<Newer>> {
+        let mut sure = true;
         let page = self.page()?;
+        let remembered = |r: &Razom| self.remembered().filter(|(_, known, day)| known.sha256 == r.sha256 && !day.is_empty()).map(|(.., day)| day);
         let day = |r: &Release| r.published_at.get(..10).unwrap_or_default().to_string();
         let newest = page.iter().filter(|r| !r.prerelease).filter_map(|r| Some((r, r.razom()?))).max_by(|a, b| a.0.published_at.cmp(&b.0.published_at));
         let Some((release, razom)) = newest else { return Ok(None) };
         if let Found::Release(here) = here {
-            // One the author has taken down can no longer be fetched by anybody else, so it counts as old.
-            let mine = page.iter().find(|r| r.razom().is_some_and(|r| r.sha256 == here.sha256));
-            if here.sha256 == razom.sha256 || mine.is_some_and(|m| m.published_at >= release.published_at) {
+            if here.sha256 == razom.sha256 {
                 return Ok(None);
             }
+            match page.iter().find(|r| r.razom().is_some_and(|r| r.sha256 == here.sha256)) {
+                Some(mine) if mine.published_at >= release.published_at => return Ok(None),
+                Some(_) => {}
+                // The author has taken it down. It may have been a newer build for trying out.
+                None => match remembered(here) {
+                    Some(mine) if mine > release.published_at => return Ok(None),
+                    Some(_) => {}
+                    None => sure = false,
+                },
+            }
         }
-        Ok(Some((razom, day(release))))
+        Ok(Some(Newer { day: day(release), razom, sure }))
     }
 
     /// Every file in the archive of a release. `None`: packed in a way this app does not know.
@@ -256,12 +275,20 @@ impl Shop {
 
     /// The release found here last, if no program has changed since. Asks nobody.
     pub fn known(&self, game: &Path) -> Option<Razom> {
-        let (state_then, razom): (String, Razom) = serde_json::from_slice(&fs::read(self.dir.join("here.json")).ok()?).ok()?;
-        (state_then == state(game)).then_some(razom)
+        self.remembered().filter(|(then, ..)| *then == state(game)).map(|(_, razom, _)| razom)
+    }
+    /// The state of the game folder, the release found in it, and when that came out, if the page said so.
+    fn remembered(&self) -> Option<(String, Razom, String)> {
+        let bytes = fs::read(self.dir.join("here.json")).ok()?;
+        // Version 0.3.0 did not write down the day.
+        serde_json::from_slice(&bytes).ok().or_else(|| serde_json::from_slice(&bytes).ok().map(|(state, razom)| (state, razom, String::new())))
     }
     fn remember(&self, game: &Path, razom: &Razom) {
+        let on_page = self.page.get().and_then(|page| page.iter().find(|r| r.razom().is_some_and(|r| r.sha256 == razom.sha256)));
+        let before = || self.remembered().filter(|(_, r, _)| r.sha256 == razom.sha256).map(|(.., day)| day);
+        let day = on_page.map(|r| r.published_at.clone()).or_else(before).unwrap_or_default();
         let _ = fs::create_dir_all(&self.dir);
-        let _ = fs::write(self.dir.join("here.json"), serde_json::to_vec(&(state(game), Razom { app_id: None, ..razom.clone() })).unwrap_or_default());
+        let _ = fs::write(self.dir.join("here.json"), serde_json::to_vec(&(state(game), Razom { app_id: None, ..razom.clone() }, day)).unwrap_or_default());
     }
 
     /// Which release this PC plays with. `steam` is the number the app starts the game under.
@@ -306,14 +333,24 @@ impl Shop {
         let pieces = self.pieces(&razom)?.ok_or_else(|| Error::new(format!("không đọc được danh sách file của bản {}.", razom.version())))?;
         // The number is the player's own choice, once there is one.
         let chosen = game.join(APP_ID).is_file();
-        let put: Vec<Piece> = pieces.par_iter().filter(|p| !(chosen && p.path.eq_ignore_ascii_case(APP_ID)) && !is_here(game, p)).cloned().collect();
+        let mut put: Vec<Piece> = pieces.par_iter().filter(|p| !(chosen && p.path.eq_ignore_ascii_case(APP_ID)) && !is_here(game, p)).cloned().collect();
+
+        // Alone it is not worth the whole archive.
+        if put.iter().all(|p| p.path.eq_ignore_ascii_case(APP_ID)) {
+            put.clear();
+        }
 
         let (mut drop, mut old) = (Vec::new(), None);
         if !put.is_empty() {
             if let Found::Release(was) = self.here(game, steam, job)? {
                 let stays: HashSet<String> = pieces.iter().map(|p| p.path.to_lowercase()).chain([APP_ID.to_string()]).collect();
                 old = Some(was.version().to_string());
-                let too_much: Vec<Piece> = self.pieces(&was)?.unwrap_or_default().into_iter().filter(|p| !stays.contains(&p.path.to_lowercase()) && is_here(game, p)).collect();
+                // Only for tidying up, so a release that is gone from the page must not hold up the new one.
+                let before = self.pieces(&was).unwrap_or_else(|e| {
+                    job.log(Tone::Output, format!("Không đọc được danh sách file của xrRazom {}, nên file thừa của bản đó còn lại: {}", was.version(), e.message));
+                    None
+                });
+                let too_much: Vec<Piece> = before.unwrap_or_default().into_iter().filter(|p| !stays.contains(&p.path.to_lowercase()) && is_here(game, p)).collect();
                 if !too_much.is_empty() {
                     // Not knowing which of them G.A.M.M.A. needs, all stay.
                     if let Some(laid) = laid() {
@@ -386,6 +423,7 @@ impl Shop {
             fs::write(&file, id).explain("Không ghi được file. Ổ đĩa có thể đã đầy.")?;
             put.insert(APP_ID.into(), file);
         }
+        crate::package::flush(put.values().cloned().collect());
         Ok((put, change.drop.clone()))
     }
 

@@ -13,7 +13,7 @@ export function newsOf(news: News | null): string | null {
 
 /** What is on already without asking: everything newer, but nothing the player does not have or built himself. */
 export function firstChoice(u: Updates): Wanted {
-  return { gamma: !!u.gamma, xrrazom: !!u.xrrazom && !u.xrrazom.fresh && !u.xrrazom.ownBuild, app: !!u.app };
+  return { gamma: !!u.gamma, xrrazom: !!u.xrrazom && !u.xrrazom.fresh && !u.xrrazom.ownBuild && !u.xrrazom.unsure, app: !!u.app };
 }
 
 const LABELS = { gamma: "GAMMA", xrrazom: "xrRazom", app: "app" } as const;
@@ -24,7 +24,7 @@ export function UpdatesDialog(props: {
 }) {
   const { updates: u, snapshot } = props;
   const [on, setOn] = useState(() => firstChoice(u));
-  const flip = (key: keyof Wanted) => setOn({ ...on, [key]: !on[key] });
+  const flip = (key: keyof Wanted) => setOn((now) => ({ ...now, [key]: !now[key] }));
   const { gamma, xrrazom: x, app } = u;
   const failed = new Set(u.troubles.map((t) => t.what));
   const fine = [
@@ -65,13 +65,15 @@ export function UpdatesDialog(props: {
       {x && <div>
         <Option name="xrRazom" on={on.xrrazom} onChange={() => flip("xrrazom")}
           words={x.fresh ? `Chưa cài. Bản mới nhất là ${x.version}, cần có để chơi chung.`
-            : x.ownBuild ? `File game trên máy không giống bản phát hành nào của tác giả. Bật lên thì app thay bằng bản ${x.version}.`
+            : x.ownBuild ? `App không nhận ra bản đang có trên máy. Bật lên thì app thay bằng bản ${x.version}.`
+            : x.unsure ? `Bản ${x.old} trên máy không còn trên trang của tác giả, nên app không biết nó cũ hay mới hơn ${x.version}.`
             : x.old === x.version ? `File game đã là bản ${x.version}, nhưng mod đi kèm còn cũ hoặc thiếu file.`
             : `Từ bản ${x.old} lên ${x.version}.`} />
         <p className="names-plain">{x.files > 0 ? `Thay ${x.files} file trong thư mục game và mod ${bare(x.modName)}` : `Thay mod ${bare(x.modName)}`}</p>
         <Names names={x.edited}>{x.edited.length} file bạn đã sửa trong mod sẽ trở về bản của tác giả</Names>
         {x.over.map((o) => <Names key={o.name} names={o.files}>Mod {bare(o.name)} đang đè {o.files.length} file của bản mới</Names>)}
         {on.xrrazom && <>
+          {x.off && <p className="notice">Mod {bare(x.modName)} đang tắt và vẫn tắt sau khi cập nhật. Muốn chơi chung thì bật nó lên.</p>}
           {x.over.length > 0 && <p className="notice">Mod đè lên có thể chưa hợp bản mới. Nếu game lỗi, hãy tắt mod đó thử trước.</p>}
           {((gamma && !on.gamma) || failed.has("gamma")) && <p className="notice bad">Tác giả xrRazom dặn cập nhật GAMMA trước, nếu không game có thể văng lúc tải.</p>}
           <p className="notice">Ai chơi chung cũng phải dùng bản {x.version}. Cập nhật xong, bấm Đồng bộ lên GitHub để anh em lấy theo.{apart.length > 0 && ` Đang dùng bản khác: ${apart.map((o) => `${o.name} (${o.xrrazom})`).join(", ")}.`}</p>

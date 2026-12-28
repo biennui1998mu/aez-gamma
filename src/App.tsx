@@ -400,7 +400,9 @@ export function App({ api }: { api: Api }) {
     if (done.done.includes("app")) return void ended("App đang đóng để cài bản mới, rồi tự mở lại.", false);
     const good = `Đã lên ${done.done.map((what) => names[what]).join(" và ")}.`;
     if (done.failed) {
-      const text = ended(`${good} Chưa xong ${names[done.failed.what]}: ${done.failed.error.message}`, true);
+      const missed = done.left.length ? ` Còn ${done.left.length} mod GAMMA chưa tải được.` : "";
+      const text = ended(`${good}${missed} Chưa xong ${names[done.failed.what]}: ${done.failed.error.message}`, true);
+      if (done.left.length) setAsk({ kind: "left", left: done.left });
       return tell({ text, detail: done.failed.error.detail, bad: true });
     }
     ended(done.left.length ? `${good} Còn ${done.left.length} mod GAMMA chưa tải được.` : good, false);

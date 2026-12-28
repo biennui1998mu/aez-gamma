@@ -57,12 +57,16 @@ Yêu cầu: "bộ cài cần tích hợp khả năng check + nâng cấp version
 | 1.6 | 1.6 | im lặng |
 | 1.6, có 1.7-dev mới hơn | 1.6 | im lặng; bản thử chỉ vào được phòng cùng bản thử |
 | 1.7-dev (sau 26/12) | 1.6 | im lặng, không hạ cấp |
-| bản tác giả đã gỡ khỏi trang | 1.6 | mời lên 1.6: máy khác không còn tải được bản cũ |
+| bản tác giả đã gỡ khỏi trang, app nhớ là ra trước 1.6 | 1.6 | mời lên 1.6 |
+| bản đã gỡ, app nhớ là ra sau 1.6 | 1.6 | im lặng, không hạ cấp |
+| bản đã gỡ, không nhớ ngày | 1.6 | không tự mời; bấm Kiểm tra thì hiện, công tắc tắt, nói rõ là không biết bản nào mới hơn |
 | tự build | 1.6 | không tự mời; bấm Kiểm tra mới hiện, và nói rõ |
 | chưa cài | 1.6 | không tự mời; bấm Kiểm tra thì hiện, công tắc tắt |
 | exe đã 1.6 nhưng mod còn 1.5 | 1.6 | bấm Kiểm tra thì hiện, chỉ thay mod |
 
 **Nâng xrRazom gồm hai phần trong một lần đổi:** file game (`Anomaly/`) và mod `xrRazom Co-op`, vì hai phần phải cùng bản. Mod dựng bằng chính bảng cài của tác giả, trả lời sẵn: đã chép file game, đang dùng G.A.M.M.A., còn lại theo mục tác giả khuyên. Dựng xong kiểm lại: mọi file trong `gamedata/` và `gamma/gamedata/` của gói phải có mặt. Bảng cài đổi khác tới mức không trả lời được thì dừng, không đổi gì, và mời kéo file vào để tự chọn. Mod giữ tên, chỗ và công tắc cũ. Nhận ra mod bằng file `xrr*.script`, không bằng tên.
+
+**Đúng thứ đã xem trước:** tính lại mà ra một bản xrRazom khác bản người chơi đã đồng ý thì dừng, mời kiểm tra lại.
 
 **Thứ tự:** GAMMA, rồi xrRazom, rồi app. Tác giả xrRazom dặn cập nhật GAMMA trước (thiếu thì game văng lúc tải), và cập nhật GAMMA có thể đổi file game nên phần xrRazom tính lại ngay trước khi lắp. GAMMA còn mod tải hụt thì vẫn đi tiếp; GAMMA lỗi hẳn hoặc bị dừng thì dừng cả chuỗi. App ở cuối vì phải đóng app.
 

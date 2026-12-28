@@ -177,7 +177,7 @@ export function mock(): Api {
           files: 240, fromModdb: 5, fromElsewhere: 3, atHand: 0, kept: ["G:/Anomaly/bin/AnomalyDX11AVX.exe"], replaced: [], nothing: false,
         } },
         xrrazom: none || xrrazom === "1.6" ? null : {
-          version: "1.6", day: "2026-12-26", old: query.has("fresh") ? null : xrrazom, ownBuild: false, fresh: query.has("fresh"), files: 38, modName: "xrRazom Co-op", bytes: 227_210_273,
+          version: "1.6", day: "2026-12-26", old: query.has("fresh") ? null : xrrazom, ownBuild: false, unsure: query.has("unsure"), off: query.has("coopoff"), fresh: query.has("fresh"), files: 38, modName: "xrRazom Co-op", bytes: 227_210_273,
           edited: query.has("edited") ? ["gamedata/scripts/xrr_ui.script"] : [], over: query.has("edited") ? [{ name: "Anh Em Zone Fixpack", files: ["gamedata/scripts/xrr_money.script", "gamedata/configs/ui/xrr.xml"] }] : [],
         },
         app: query.has("newapp") ? { version: "0.5.0", size: 2_200_000, notes: ["Kiểm và nâng cấp xrRazom", "App tự cập nhật"] } : null,

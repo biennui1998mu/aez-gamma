@@ -797,7 +797,11 @@ impl Pc {
     }
     fn upgrade(&mut self, plan: &upgrade::Plan) -> Result<()> {
         let author = self.author();
-        self.job(|store, _, job| plan.apply(&author, store, job))
+        self.job(|store, _, job| {
+            let place = upgrade::Place::of(store)?;
+            let made = plan.make(&author, place, job)?;
+            plan.put(&author, store, made, job)
+        })
     }
     /// Everything an upgrade may touch.
     fn state(&self) -> Vec<(String, String)> {
@@ -994,4 +998,48 @@ fn the_app_only_takes_what_its_maker_signed() {
     fs::write(pc.store.inst.mod_dir("Súng mới").join("gamedata/configs/gun.ltx"), "dame = 5").unwrap();
     pc.push().unwrap();
     assert!(git(server.0.path(), &["ls-tree", "-r", "--name-only", "main"]).contains("app/app.json.sig"));
+}
+
+#[test]
+fn a_release_taken_down_is_not_taken_for_an_old_one() {
+    let server = Server::new();
+    let without = |shop: &Shop, tag: &str| {
+        // The author deletes it: gone from the page, and its archive too.
+        let page: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(shop.tmp.path().join("releases")).unwrap()).unwrap();
+        let page: Vec<_> = page.into_iter().filter(|r| r["tag_name"] != tag).collect();
+        put(shop.tmp.path().join("releases"), serde_json::to_vec(&page).unwrap());
+        fs::remove_file(shop.tmp.path().join(tag)).unwrap();
+        fs::remove_file(shop.tmp.path().join(format!("xrRazom-{tag}-Slim.zip"))).unwrap();
+    };
+    // A newer build for trying out: known to be newer, so going back is not offered as going up.
+    let shop = Shop::new(&[("v3-dev.abc", FULL_1), ("v2", FULL_2)]);
+    let mut pc = with_xrrazom(&server, &shop);
+    assert_eq!(pc.look().unwrap().new, None);
+    without(&shop, "v3-dev.abc");
+    assert_eq!(pc.look().unwrap().new, None);
+    assert!(pc.plan_upgrade().unwrap().is_none());
+    // As version 0.3.0 left it, without the day and the full table: only on asking, and not as a sure thing.
+    let dir = pc.store.inst.own_dir().join("sync/xrrazom");
+    let known: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(dir.join("here.json")).unwrap()).unwrap();
+    put(dir.join("here.json"), serde_json::to_vec(&known[..2]).unwrap());
+    for file in fs::read_dir(&dir).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().ends_with("-all.json")) {
+        fs::remove_file(file.path()).unwrap();
+    }
+    let state = pc.look().unwrap();
+    assert_eq!((state.here.as_deref(), state.new), (Some("3-dev.abc"), None));
+    let plan = pc.plan_upgrade().unwrap().unwrap();
+    assert!(plan.preview.unsure);
+    pc.upgrade(&plan).unwrap();
+    assert_eq!(text(pc.game("bin/AnomalyDX11.exe")).as_deref(), Some("exe two"));
+
+    // An older one that is gone does not stand in the way either.
+    let shop = Shop::new(&[("v2", FULL_2), ("v1", FULL_1)]);
+    let mut pc = with_xrrazom(&server, &shop);
+    pc.look().unwrap();
+    without(&shop, "v1");
+    assert_eq!(pc.look().unwrap().new.as_deref(), Some("2"));
+    let plan = pc.plan_upgrade().unwrap().unwrap();
+    assert!(!plan.preview.unsure);
+    pc.upgrade(&plan).unwrap();
+    assert_eq!(text(pc.game("bin/AnomalyDX11.exe")).as_deref(), Some("exe two"));
 }

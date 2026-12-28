@@ -23,6 +23,8 @@ pub struct Jobs {
     repo: Mutex<()>,
     list: Mutex<Option<sync::Plan>>,
     update: Mutex<Option<gamma::Plan>>,
+    /// The release of xrRazom the player was shown, as `upgrade::Plan::target`.
+    razom: Mutex<Option<String>>,
     app: Mutex<Option<app::Offer>>,
 }
 
@@ -365,7 +367,10 @@ pub async fn updates_plan(app: AppHandle) -> Result<Updates> {
             Err(error) => { job.check()?; note(GAMMA, error); None }
         };
         let xrrazom = match upgrade::plan(&Shop::open(inst), inst, &lines, steam.as_deref(), job) {
-            Ok(plan) => plan.map(|p| p.preview),
+            Ok(plan) => {
+                *hold(&state.jobs.razom) = plan.as_ref().map(|p| p.target().to_string());
+                plan.map(|p| p.preview)
+            }
             Err(error) => { job.check()?; note(XRRAZOM, error); None }
         };
         let offer = {
@@ -430,12 +435,21 @@ fn update_xrrazom(state: &App, inst: &Instance, job: &Job) -> Result<()> {
         (inner.store()?.lines(), steam)
     };
     let shop = Shop::open(inst);
-    let Some(plan) = upgrade::plan(&shop, inst, &lines, steam.as_deref(), job)? else { return Ok(()) };
+    let shown = hold(&state.jobs.razom).clone();
+    let plan = upgrade::plan(&shop, inst, &lines, steam.as_deref(), job)?.filter(|p| shown.as_deref() == Some(p.target()));
+    let plan = plan.ok_or_else(|| Error::new("Bản xrRazom cần cài đã khác lúc xem, nên app chưa đổi gì. Hãy bấm Kiểm tra bản mới lại."))?;
     plan.fetch(&shop, job)?;
+    // The window stays alive during the long part: only the job flag keeps the mods as they are.
+    let place = {
+        let mut inner = state.lock();
+        may_change(&inner)?;
+        upgrade::Place::of(inner.store()?)?
+    };
+    let made = plan.make(&shop, place, job)?;
     let mut inner = state.lock();
     may_change(&inner)?;
     inner.conflicts = None;
-    plan.apply(&shop, inner.store()?, job)
+    plan.put(&shop, inner.store()?, made, job)
 }
 
 /// Starts the installer of the new version. It opens the app again when it is done.
@@ -446,6 +460,8 @@ fn update_app(app: &AppHandle, state: &App, inst: &Instance, job: &Job) -> Resul
         app::fetch(&Sync::open(inst, &address(state))?, inst, &offer, job)?
     };
     may_change(&state.lock())?;
+    // The installer closes everything that runs from this program, a game started from here included.
+    inst.check_can_change()?;
     job.say("Đóng app để cài bản mới. App tự mở lại sau vài giây.");
     // The same words Tauri's own updater uses: a small window with a bar, no questions, start again.
     std::process::Command::new(&setup).args(["/P", "/R", "/UPDATE"]).spawn()
@@ -467,6 +483,11 @@ pub async fn updates_run(app: AppHandle, wanted: Wanted) -> Result<Updated> {
         for (what, on) in [(GAMMA, wanted.gamma), (XRRAZOM, wanted.xrrazom), (APP, wanted.app)] {
             if !on {
                 continue;
+            }
+            if what == APP && !left.is_empty() {
+                let error = Error::new("để lần sau, vì còn mod GAMMA chưa tải được. Bấm Cập nhật lần nữa.");
+                failed = Some(Trouble { what, error });
+                break;
             }
             let result = job.check().and_then(|()| match what {
                 GAMMA => update_gamma(app, state, inst, job).map(|l| left = l),
