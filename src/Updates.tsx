@@ -108,7 +108,7 @@ export function UpdatesDialog(props: {
 }
 
 /** Opens by itself when the app has a newer version, and stays until that is installed or put off. */
-export function AppDialog(props: { offer: Offer; here: string; /** Of the download, when known. */ percent: number | null; onLater: () => void; onStop: () => void; onUpdate: () => Promise<Problem | null> }) {
+export function AppDialog(props: { offer: Offer; here: string | null; /** Of the download, when known. */ percent: number | null; onLater: () => void; onStop: () => void; onUpdate: () => Promise<Problem | null> }) {
   const { offer } = props;
   const [state, setState] = useState<"asking" | "loading" | "closing">("asking");
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -132,7 +132,7 @@ export function AppDialog(props: { offer: Offer; here: string; /** Of the downlo
         <span className="quiet">Tải {size(offer.size)}</span>
         <button onClick={props.onLater}>Để sau</button>
         <button className="main" data-first onClick={() => void start()}>{problem ? "Thử lại" : "Cập nhật"}</button></>}>
-      <p>Từ bản {props.here} lên {offer.version}.</p>
+      <p>{props.here ? `Từ bản ${props.here} lên ${offer.version}.` : `Bản ${offer.version} đã có.`}</p>
       {offer.notes.length > 0 && <ul className="plain">{offer.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       <p className="quiet">{state === "loading" ? "Đang tải bản mới" : state === "closing" ? "App đang đóng để cài, rồi tự mở lại sau vài giây." : "App tự đóng, cài rồi mở lại. Mod, save và cài đặt giữ nguyên."}</p>
       {problem && <div className="notice bad">{problem.message}{problem.detail && <details><summary>Chi tiết</summary>{problem.detail}</details>}</div>}

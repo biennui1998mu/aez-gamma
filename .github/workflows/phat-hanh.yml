@@ -1,5 +1,6 @@
 # Push lên main: kiểm, đóng gói, cài thử trên Windows sạch.
-# Số bản trong Cargo.toml chưa từng phát hành thì ký, phát hành, rồi thử nâng cấp thật từ bản cũ.
+# Số bản trong Cargo.toml chưa từng phát hành thì ký, thử nâng cấp từ bộ cài thật của bản trước, đạt mới phát hành.
+# Chạy tay (Run workflow): thử một app cũ tự nâng lên bản đang có trên GitHub.
 name: Kiểm và phát hành
 on:
   push:
@@ -60,12 +61,10 @@ jobs:
 
   phat-hanh:
     needs: dong-goi
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.dong-goi.outputs.new == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.dong-goi.outputs.new == 'true'
     runs-on: windows-latest
     permissions:
       contents: write
-    outputs:
-      done: ${{ steps.key.outputs.there }}
     steps:
       - id: key
         env:
@@ -84,16 +83,30 @@ jobs:
       # Không chạy script cài của gói nào ở nơi có khóa ký.
       - run: npm ci --ignore-scripts
         if: steps.key.outputs.there
+      - run: node scripts/publish.mjs --setup "$(find bo-cai -name '*-setup.exe')"
+        if: steps.key.outputs.there
+        env:
+          AEZ_APP_KEY: ${{ secrets.AEZ_APP_KEY }}
+      # Người chơi đang giữ bản trước, nên chính bản đó phải tự nâng được, trước khi ai thấy bản mới.
+      - name: Nâng cấp từ bản trước
+        if: steps.key.outputs.there
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          if [ -z "$old" ]; then echo "Chưa có bản nào trước đó."; exit 0; fi
+          gh release download "$old" -R "$GITHUB_REPOSITORY" -p Anh-Em-Zone-Setup.exe -D ban-truoc
+          node scripts/try-setup.mjs ban-truoc/Anh-Em-Zone-Setup.exe "${old#v}" --to "${{ needs.dong-goi.outputs.version }}" --from target/phat-hanh
       - run: node scripts/publish.mjs --setup "$(find bo-cai -name '*-setup.exe')" --send
         if: steps.key.outputs.there
         env:
           AEZ_APP_KEY: ${{ secrets.AEZ_APP_KEY }}
           GH_TOKEN: ${{ github.token }}
 
-  # Bản cũ thật, trên máy sạch, thấy popup, bấm Cập nhật và tự mở lại bản vừa phát hành.
+  # App tự coi mình là bản 0.0.1, thấy popup, bấm Cập nhật, rồi tự mở lại bản đang có trên GitHub.
   thu-nang-cap:
-    needs: [dong-goi, phat-hanh]
-    if: always() && needs.dong-goi.result == 'success' && (needs.phat-hanh.outputs.done == 'true' || github.event_name == 'workflow_dispatch')
+    needs: dong-goi
+    if: github.event_name == 'workflow_dispatch' && needs.dong-goi.outputs.new == 'false'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

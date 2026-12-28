@@ -95,7 +95,7 @@ export function mock(): Api {
   };
   Object.assign(window, { drop: (event: DropEvent) => tellDrop(event) });
   return {
-    start: () => wait({ snapshot: snap(), recovered: query.has("recovered") ? "Cài Súng mới" : null, problem: null }, 200),
+    start: () => query.has("hang") ? new Promise(() => {}) : query.has("nostart") ? refuse("App gặp lỗi khi làm việc này.") : wait({ snapshot: snap(), recovered: query.has("recovered") ? "Cài Súng mới" : null, problem: null }, 200),
     chooseFolder: () => { query.delete("none"); lines = make(820); return wait(snap()); },
     chooseArchives: () => wait([`${query.get("pack") ?? "simple"}`]),
     refresh: () => wait(snap()),
@@ -142,7 +142,7 @@ export function mock(): Api {
     showFolder: () => refuse("Không mở được thư mục."),
     oldCopies: () => wait(2_340_000_000),
     deleteOldCopies: () => wait(snap()),
-    scene: () => wait(query.has("noscene") ? null : { src: `/sandbox/scene${query.get("scene") ?? 0}.jpg`, place: "Cordon" }),
+    scene: () => query.has("broken") ? Promise.resolve({ src: {} as string, place: { bad: 1 } as unknown as string }) : wait(query.has("noscene") ? null : { src: `/sandbox/scene${query.get("scene") ?? 0}.jpg`, place: "Cordon" }),
     setRepo: (value) => { repo = value; return wait(snap()); },
     openRepo: () => refuse("Không mở được trình duyệt."),
     people: () => (query.has("offline") ? refuse("Không kết nối được GitHub. Kiểm tra mạng rồi bấm Tải lại.") : wait(people, 500)),
@@ -170,7 +170,8 @@ export function mock(): Api {
       list: query.has("newlist") ? { by: "an-em-hai", time: now - 400 } : null,
     }, 300),
     checkApp: () => (query.has("offline") ? refuse("Không lấy được dữ liệu từ mạng.") : wait(offer, 200)),
-    updateApp: async () => {
+    updateApp: async (alone) => {
+      console.info("update alone", alone);
       await play("Tải bản mới", [["command", "curl -L https://github.com/biennui1998mu/aez-gamma/releases"]]);
       if (query.has("noinstaller")) throw { message: "Không mở được bộ cài. Phần mềm diệt virus có thể đã chặn.", detail: "os error 225" };
     },

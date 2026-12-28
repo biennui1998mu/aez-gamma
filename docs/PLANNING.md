@@ -93,6 +93,8 @@ Yêu cầu: "phát hành mà mọi người chỉ cần tải về cái là dùn
 | đã Để sau 0.5.1, rồi có 0.5.2 | bật popup cho 0.5.2 |
 | đang chơi, đang chạy việc dài, đang mở hộp thoại hay cài mod | chờ xong mới bật |
 | chưa chọn thư mục GAMMA | vẫn bật |
+| app không đọc được danh sách mod, hoặc đọc quá 15 giây | vẫn hỏi bản mới và bật popup, vì đó là lúc cần bản vá nhất |
+| giao diện hỏng hẳn | màn hình lỗi có nút Cập nhật app |
 | không có mạng | im lặng, 30 phút sau hỏi lại |
 | tải hụt hoặc bộ cài bị chặn | popup nói lỗi, có Thử lại và Để sau; app đang có vẫn dùng được |
 | người mà máy này đã lấy list vừa đẩy list mới hơn | bật popup "… vừa đẩy list mới", bấm thì sang bước xem trước như mọi lần |
@@ -102,7 +104,7 @@ Yêu cầu: "phát hành mà mọi người chỉ cần tải về cái là dùn
 
 GAMMA và xrRazom có bản mới thì vẫn chỉ là nút ở màn Chơi: tải lâu, và xrRazom cả nhóm phải lên cùng lúc.
 
-**Hai người phát triển:** số bản chỉ ghi một chỗ, `Cargo.toml`. Tăng số, thêm mục cùng số vào `CHANGELOG.md`, push `main`: GitHub Actions chạy kiểm, đóng gói, cài thử trên máy Windows sạch, ký rồi phát hành. Push mà không tăng số thì chỉ kiểm. Khóa ký nằm ở secret `AEZ_APP_KEY` của repo; chưa có secret thì máy đó dừng trước bước ký và nói ra.
+**Hai người phát triển:** số bản chỉ ghi một chỗ, `Cargo.toml`. Tăng số, thêm mục cùng số vào `CHANGELOG.md`, push `main`: GitHub Actions chạy kiểm, đóng gói, cài thử trên máy Windows sạch, ký, cho **bộ cài thật của bản trước** tự nâng lên bản này, đạt mới phát hành. Push mà không tăng số thì chỉ kiểm. Khóa ký nằm ở secret `AEZ_APP_KEY` của repo; chưa có secret thì máy đó dừng trước bước ký và nói ra.
 
 ## Còn lại
 

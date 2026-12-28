@@ -1,0 +1,28 @@
+# Chạy tay: chỉ cài thử bộ cài của một lần chạy đã đóng gói xong, không đóng gói lại.
+name: Cài thử
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: Số của lần chạy có bo-cai, required: true }
+      version: { description: Số bản trong bộ cài, required: true }
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cai-thu:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    env:
+      RUN: ${{ inputs.run }}
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n bo-cai -D bo-cai
+      - run: node scripts/try-setup.mjs "$(find bo-cai -name '*-setup.exe')" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: anh, path: anh/*.png }

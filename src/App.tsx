@@ -46,6 +46,8 @@ interface Work {
 }
 
 const NOTE_TIME = 6000;
+/** Reading the mods takes a second or two. After this long something is wrong. */
+const STUCK = 15_000;
 /** How often an open app looks for something newer. */
 const LOOK_AGAIN = 30 * 60_000;
 const FILTERS: [Show, string][] = [["all", "Tất cả"], ["mine", "Mod tự thêm"], ["off", "Đang tắt"], ["trouble", "Có vấn đề"]];
@@ -115,6 +117,10 @@ export function App({ api }: { api: Api }) {
   const [round, setRound] = useState(0);
   /** Popups that were put off. They come back when the app is opened again. */
   const [later, setLater] = useState<ReadonlySet<string>>(EMPTY);
+  /** The mods could not be read at all. A newer app may be the cure, so that much still works. */
+  const [stuck, setStuck] = useState(false);
+  /** From the click on Chơi until the game is there. */
+  const [starting, setStarting] = useState(false);
   const [scene, setScene] = useState<{ src: string; place: string | null } | null>(null);
   const log = useLog(api);
   const list = useRef<ListHandle>(null);
@@ -143,8 +149,14 @@ export function App({ api }: { api: Api }) {
       setSnap(snapshot);
       if (problem) tell({ text: problem.message, detail: problem.detail, bad: true });
       else if (recovered) tell({ text: `Lần trước app bị tắt giữa chừng khi "${recovered}". Mọi thứ đã được trả về như cũ.` });
-    }, fail);
+    }, (error: unknown) => { setStuck(true); fail(error); });
   }, [api, fail, tell]);
+  const reading = !snap;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setTimeout(() => setStuck(true), STUCK);
+    return () => clearTimeout(timer);
+  }, [reading]);
 
   const recovered = snap?.recovered;
   useEffect(() => {
@@ -318,17 +330,20 @@ export function App({ api }: { api: Api }) {
 
   const launch = (settingsWindow: boolean) => {
     setAsk(null);
-    void apply(api.play(settingsWindow));
+    setStarting(true);
+    void apply(api.play(settingsWindow)).finally(() => setStarting(false));
   };
   const play = async () => {
+    setStarting(true);
     try {
       const found = await api.check();
       setFindings(found);
       const wrong = found.filter((f) => !f.expected);
-      if (wrong.length) setAsk({ kind: "trouble", list: wrong });
+      if (wrong.length) { setAsk({ kind: "trouble", list: wrong }); setStarting(false); }
       else launch(false);
     } catch (error) {
       fail(error);
+      setStarting(false);
     }
   };
 
@@ -364,7 +379,7 @@ export function App({ api }: { api: Api }) {
   }, [waiting]);
   // Never in the way of a game, of work, or of another question.
   const popup = popupOf(news, offer, later);
-  const quiet = !!snap && !waiting && !ask && !dropping;
+  const quiet = snap ? !waiting && !starting && !ask && !dropping : stuck && !ask;
   useEffect(() => {
     if (!popup || !quiet || installing.current) return;
     if (popup.kind === "app") setAsk({ kind: "app", offer: offer! });
@@ -438,6 +453,7 @@ export function App({ api }: { api: Api }) {
     setSnap(next.snapshot);
     setSelected(EMPTY);
     setNews((now) => now && { ...now, list: null });
+    setRound((n) => n + 1);
     tell({ text: `Đã lấy list của ${preview.by}.`, undo: next.undoable });
   };
   const planUpdates = async () => {
@@ -540,7 +556,24 @@ export function App({ api }: { api: Api }) {
 
   // ---------------------------------------------------------------- drawing
 
-  if (!snap) return <div className="app"><p className="stranded">Đang đọc danh sách mod</p>{note && <p className="stranded">{note.text}</p>}</div>;
+  const appDialog = ask?.kind === "app" && (
+    <AppDialog offer={ask.offer} here={snap?.app ?? null} percent={log.step && log.step.total > 0 ? Math.min(100, (log.step.done / log.step.total) * 100) : null}
+      onLater={() => putOff(`app ${ask.offer.version}`)} onStop={() => void api.stopJob()}
+      onUpdate={() => { log.clearStep(); return api.updateApp(!snap).then(() => null, asProblem); }} />
+  );
+  if (!snap) return (
+    <div className="app">
+      <div className="stranded">
+        <p>{!stuck ? "Đang đọc danh sách mod" : note ? note.text : "Đọc danh sách mod lâu hơn bình thường"}</p>
+        {stuck && note?.detail && <details><summary>Chi tiết</summary>{note.detail}</details>}
+        {stuck && <div className="buttons">
+          <button onClick={() => location.reload()}>Thử lại</button>
+          {offer && <button className="main" onClick={() => setAsk({ kind: "app", offer })}>Cập nhật app</button>}
+        </div>}
+      </div>
+      {appDialog}
+    </div>
+  );
 
   const status = !installed ? "Chọn thư mục GAMMA để bắt đầu"
     : running ? "Game đang chạy"
@@ -700,11 +733,7 @@ export function App({ api }: { api: Api }) {
           onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdates()} onLauncher={() => void api.openLauncherPage().catch(fail)}
           onUpdate={(wanted) => void update(ask.updates, wanted)} />
       )}
-      {ask?.kind === "app" && (
-        <AppDialog offer={ask.offer} here={snap.app} percent={log.step && log.step.total > 0 ? Math.min(100, (log.step.done / log.step.total) * 100) : null}
-          onLater={() => putOff(`app ${ask.offer.version}`)} onStop={() => void api.stopJob()}
-          onUpdate={() => { log.clearStep(); return api.updateApp().then(() => null, asProblem); }} />
-      )}
+      {appDialog}
       {ask?.kind === "list" && <ListDialog list={ask.list} onLater={() => putOff(ask.key)} onLook={() => { putOff(ask.key); void planTake(ask.list.by); }} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (

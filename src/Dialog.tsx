@@ -18,6 +18,12 @@ export function Dialog(props: { title: string; wide?: boolean; onClose?: () => v
         e.preventDefault();
         onClose?.();
       }}
+      // The browser lets a second Escape through whatever onCancel says.
+      onClose={() => {
+        if (!ref.current || ref.current.open) return;
+        if (onClose) onClose();
+        else ref.current.showModal();
+      }}
     >
       <h2>{props.title}</h2>
       <div className="dialog-body">{props.children}</div>

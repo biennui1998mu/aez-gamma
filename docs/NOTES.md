@@ -69,6 +69,9 @@ Luật quyết định nằm ở `PLANNING.md`, mục "Cập nhật mọi thứ 
 - **Khóa ký** ở máy của người phát hành và ở secret `AEZ_APP_KEY` của repo, không bao giờ nằm trong Git. Mất khóa thì mọi người phải cài tay một lần; lộ khóa thì người khác ký được bản giả. Ai push được `main` cũng dùng được secret, nên chỉ mời người mình tin.
 - **Phát hành:** xem `README.md`. Làm tay khi cần: `node scripts/publish.mjs` để xem trước, thêm `--send` để phát hành. Script tự kiểm chữ ký với khóa trong app trước khi gửi.
 - **Phát hành hỏng:** không xóa rồi dùng lại số cũ; tăng số và phát hành bản sửa. App không bao giờ nhận số thấp hơn.
+- **`app.json` chỉ được thêm mục, không đổi tên hay bỏ mục:** app đã cài trên máy người chơi vẫn đọc theo kiểu cũ.
+- Biến môi trường `AEZ_RELEASES` cho app hỏi bản mới ở chỗ khác, để diễn tập. Chữ ký vẫn phải đúng.
+- Diễn tập với `settings.json` không ghi `root` thì app tự tìm ra bản GAMMA thật trên máy. Luôn ghi `root` trỏ vào bản giả.
 - `scripts/try-setup.mjs` cài app thật nên chỉ chạy trên máy của GitHub.
 - Máy phát triển dùng Rust bản GNU: file exe không cần gói Visual C++. GitHub Actions dùng cùng bản đó.
 - App 0.4.0 trở xuống không biết chỗ phát hành này: ai đang dùng thì cài đè 0.5.0 bằng tay một lần.

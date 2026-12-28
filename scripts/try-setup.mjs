@@ -1,24 +1,51 @@
 // Installs the app on a clean Windows and looks whether it opens. Only for GitHub's machines.
-//   node scripts/try-setup.mjs <setup.exe> <version> [--to <version>]
+//   node scripts/try-setup.mjs <setup.exe> <version> [--to <version> [--from <folder>]]
 // With --to it also takes the update the app offers, for real, and waits for that version to open.
+// --from: the update lies in that folder and is not on GitHub yet.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { basename, join } from "node:path";
 
 if (!process.env.CI) throw new Error("Chỉ chạy trên máy của GitHub: nó cài và gỡ app thật.");
-const [setup, version, , to] = process.argv.slice(2);
+const [setup, version, , to, , from] = process.argv.slice(2);
 const exe = join(process.env.LOCALAPPDATA, "Anh Em Zone Launcher", "aez-launcher.exe");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const PORT = 9333;
 // The installer hands this on to the app it opens.
 process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${PORT}`;
 mkdirSync("anh", { recursive: true });
+if (from) {
+  const server = createServer((asked, answer) => {
+    const file = join(from, basename(asked.url));
+    if (existsSync(file)) answer.end(readFileSync(file));
+    else { answer.statusCode = 404; answer.end(); }
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  process.env.AEZ_RELEASES = `http://127.0.0.1:${server.address().port}`;
+}
 
-async function look(ms = 90_000) {
+/** What the machine shows when the window does not answer. */
+function tellAll() {
+  const script = `
+    $ErrorActionPreference = 'Continue'
+    "quyen quan tri: " + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544)
+    Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'aez|webview2|setup|WerFault' } | ForEach-Object { "$($_.ProcessId) < $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }
+    Get-Process | Where-Object MainWindowTitle | ForEach-Object { "cua so: $($_.ProcessName) | $($_.MainWindowTitle) | tra loi: $($_.Responding)" }
+    Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' | ForEach-Object { "WebView2 $($_.pv)" }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 5 | ForEach-Object { $_.Message }
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [Windows.Forms.SystemInformation]::VirtualScreen
+    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    $i.Save("$pwd\\anh\\man-hinh.png")`;
+  try { console.log(execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" })); } catch (e) { console.log(String(e.stdout ?? e)); }
+}
+async function look(ms = 60_000) {
   const end = Date.now() + ms;
   let page;
   while (!page) {
-    if (Date.now() > end) throw new Error("App không mở được cửa sổ.");
+    if (Date.now() > end) { tellAll(); throw new Error("App không mở được cửa sổ."); }
     await wait(300);
     try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((p) => p.type === "page" && p.url.includes("tauri")); } catch { /* not yet */ }
   }

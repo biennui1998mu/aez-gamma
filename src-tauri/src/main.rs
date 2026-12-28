@@ -41,8 +41,6 @@ struct Settings {
     followed: Option<Followed>,
     /// Where the download list of G.A.M.M.A. comes from. Only tests set this.
     list: Option<String>,
-    /// The page of releases of this app. Only tests set this.
-    releases: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -302,7 +302,8 @@ legend .quiet { font-weight: 400; }
 .switch i { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--ash); transition: transform 120ms; }
 [aria-checked="true"] > .switch { background: var(--bone); border-color: var(--bone); }
 [aria-checked="true"] > .switch i { background: var(--soot); transform: translateX(18px); }
-.stranded { display: grid; place-items: center; padding: 48px; color: var(--ash); }
+.stranded { display: grid; place-content: center; justify-items: center; gap: 16px; height: 100%; padding: 48px; color: var(--ash); text-align: center; }
+.stranded .buttons { display: flex; gap: 8px; align-items: center; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-delay: 0s !important; animation-duration: 1ms !important; transition-duration: 1ms !important; }

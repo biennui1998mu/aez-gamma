@@ -42,8 +42,8 @@ export interface Api {
   checkUpdates(): Promise<News>;
   /** A newer version of the app itself. Works before a folder was chosen. */
   checkApp(): Promise<Offer | null>;
-  /** Downloads it, starts its installer and closes the app. */
-  updateApp(): Promise<void>;
+  /** Downloads it, starts its installer and closes the app. `alone`: the start failed, so leave the mods out of it. */
+  updateApp(alone: boolean): Promise<void>;
   planUpdates(): Promise<Updates>;
   update(wanted: Wanted): Promise<Updated>;
   openLauncherPage(): Promise<void>;
@@ -93,7 +93,7 @@ const real: Api = {
   takeList: (along) => invoke("sync_take", { along }),
   checkUpdates: () => invoke("updates_check"),
   checkApp: () => invoke("app_check"),
-  updateApp: () => invoke("app_update"),
+  updateApp: (alone) => invoke("app_update", { alone }),
   planUpdates: () => invoke("updates_plan"),
   update: (wanted) => invoke("updates_run", { wanted }),
   openLauncherPage: () => invoke("open_launcher_page"),
