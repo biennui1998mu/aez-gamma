@@ -12,8 +12,8 @@ const [setup, version, , to, , from] = process.argv.slice(2);
 const exe = join(process.env.LOCALAPPDATA, "Anh Em Zone Launcher", "aez-launcher.exe");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const PORT = 9333;
-// The installer hands this on to the app it opens.
-process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${PORT}`;
+// The usual environment variable is ignored there, because everything runs as administrator.
+execFileSync("reg", ["add", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", "aez-launcher.exe", "/d", `--remote-debugging-port=${PORT}`, "/f"], { stdio: "ignore" });
 mkdirSync("anh", { recursive: true });
 if (from) {
   const server = createServer((asked, answer) => {
@@ -59,6 +59,9 @@ async function look(ms = 60_000) {
   const until = async (code) => { for (; !(await run(`!!(${code})`)); await wait(200)) if (Date.now() > end) throw new Error(`Không thấy: ${code}\n${await run("document.body.innerText")}`); };
   const shot = async (name) => writeFileSync(`anh/${name}.png`, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await until("document.querySelector('.hero h1')?.textContent.includes('Chọn thư mục GAMMA')");
+  // On a small screen the button must not end up below the edge.
+  const low = await run("(() => { const b = document.querySelector('.hero .main').getBoundingClientRect(); return b.bottom + screenY + (outerHeight - innerHeight) - screen.availHeight; })()");
+  if (low > 0) throw new Error(`Nút chính nằm dưới mép màn hình ${low} px.`);
   return { run, until, shot, version: await run("window.__TAURI_INTERNALS__.invoke('refresh').then((s) => s.app)") };
 }
 const end = async () => { try { execFileSync("taskkill", ["/F", "/IM", "aez-launcher.exe"], { stdio: "ignore" }); } catch { /* closed already */ } await wait(3000); };
