@@ -187,8 +187,15 @@ export interface GammaUpdate {
 export interface News {
   gamma: boolean | null;
   xrrazom: { here: string | null; ownBuild: boolean; new: string | null } | null;
-  app: string | null;
   launcher: Launcher | null;
+  /** A newer list of the player whose list is in use here. */
+  list: { by: string; time: number } | null;
+}
+/** A newer version of this app. */
+export interface Offer {
+  version: string;
+  size: number;
+  notes: string[];
 }
 export interface Launcher {
   here: string;
@@ -224,7 +231,7 @@ export interface XrrazomPreview {
 export interface Updates {
   gamma: GammaUpdate | null;
   xrrazom: XrrazomPreview | null;
-  app: { version: string; size: number; notes: string[] } | null;
+  app: Offer | null;
   launcher: Launcher | null;
   troubles: Trouble[];
 }

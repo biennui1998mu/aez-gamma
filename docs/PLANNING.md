@@ -74,7 +74,35 @@ Yêu cầu: "bộ cài cần tích hợp khả năng check + nâng cấp version
 
 **GAMMA Launcher:** app đã kiểm đúng nguồn của nó (commit của ba kho và danh sách tải), nên không cần mở nó để cập nhật. Số bản của chính Launcher chỉ có trên trang GAMMA (nhãn `launcher-v8.6` trong README) và file chỉ phát qua Mega, Mediafire, Discord, không kèm mã kiểm. App so số đó với bản trong file exe; có bản mới thì báo và mở trang hướng dẫn, không tự tải.
 
-**App tự nâng:** bộ cài nằm ở `app/` trong repo chung (repo riêng tư vẫn lấy được bằng đăng nhập Git sẵn có). `app.json` ghi số bản, tên file, sha256, dung lượng, và có chữ ký minisign. App chỉ nhận khi chữ ký đúng với khóa công khai nằm sẵn trong app **và** số bản lớn hơn bản đang chạy, nên người ghi được vào repo không gửi được chương trình lạ, cũng không đưa được bản cũ trở lại. Khóa bí mật chỉ nằm trên máy anh Sơn, ngoài git.
+**App tự nâng:** xem mục dưới.
+
+## Phát hành cho người chỉ chơi (28/12/2026, bản 0.5.0)
+
+Yêu cầu: "phát hành mà mọi người chỉ cần tải về cái là dùng được luôn, nếu có lỗi, fix gì thì mọi người sẽ có nút update hoặc có trigger update (bật popup)". Chỉ anh Sơn và một người nữa push; người chơi chỉ tải file exe.
+
+**Chỗ tải:** GitHub Releases của `aez-gamma`. Mỗi bản có ba file cùng tên ở mọi bản: `Anh-Em-Zone-Setup.exe`, `app.json`, `app.json.sig`. Nhờ vậy link `releases/latest/download/Anh-Em-Zone-Setup.exe` luôn là bản mới nhất. App hỏi `app.json` ở cùng chỗ: không cần Git, không cần đăng nhập, không cần chọn thư mục GAMMA trước, không tính vào hạn 60 lần một giờ của GitHub.
+
+**App chỉ nhận** khi `app.json` đúng chữ ký với khóa công khai có sẵn trong app, số bản lớn hơn bản đang chạy, và bộ cài đúng sha256. Người chiếm được chỗ phát hành mà không có khóa thì không gửi được chương trình lạ, cũng không đưa được bản cũ trở lại.
+
+**Khi nào bật popup.** Hỏi lúc mở app, rồi mỗi 30 phút khi app đang mở và không bận.
+
+| Tình huống | App làm gì |
+|---|---|
+| mở app, có bản app mới | bật popup ngay |
+| bấm Để sau | không bật lại bản đó tới lần mở app sau; nút "Cập nhật app" vẫn ở màn Chơi |
+| đã Để sau 0.5.1, rồi có 0.5.2 | bật popup cho 0.5.2 |
+| đang chơi, đang chạy việc dài, đang mở hộp thoại hay cài mod | chờ xong mới bật |
+| chưa chọn thư mục GAMMA | vẫn bật |
+| không có mạng | im lặng, 30 phút sau hỏi lại |
+| tải hụt hoặc bộ cài bị chặn | popup nói lỗi, có Thử lại và Để sau; app đang có vẫn dùng được |
+| người mà máy này đã lấy list vừa đẩy list mới hơn | bật popup "… vừa đẩy list mới", bấm thì sang bước xem trước như mọi lần |
+| có cả app mới và list mới | app trước, list sau |
+| chính máy này đẩy list đó | im lặng |
+| chưa từng lấy list của ai | không báo list |
+
+GAMMA và xrRazom có bản mới thì vẫn chỉ là nút ở màn Chơi: tải lâu, và xrRazom cả nhóm phải lên cùng lúc.
+
+**Hai người phát triển:** số bản chỉ ghi một chỗ, `Cargo.toml`. Tăng số, thêm mục cùng số vào `CHANGELOG.md`, push `main`: GitHub Actions chạy kiểm, đóng gói, cài thử trên máy Windows sạch, ký rồi phát hành. Push mà không tăng số thì chỉ kiểm. Khóa ký nằm ở secret `AEZ_APP_KEY` của repo; chưa có secret thì máy đó dừng trước bước ký và nói ra.
 
 ## Còn lại
 

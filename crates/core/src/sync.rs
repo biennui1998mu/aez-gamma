@@ -307,10 +307,6 @@ impl Sync {
         self.shop = self.shop.at(address);
         self
     }
-
-    pub(crate) fn repo(&self) -> &Repo {
-        &self.repo
-    }
     pub fn person(&self, ask: bool, job: &Job) -> Result<Person> {
         self.repo.person(ask, job)
     }

@@ -37,8 +37,18 @@ struct Settings {
     /// What goes up with the list, and what comes along with somebody else's. `None`: not asked yet.
     along: Option<Extras>,
     take: Option<Extras>,
+    /// Whose list was taken last and how old that list was, to tell when there is a newer one.
+    followed: Option<Followed>,
     /// Where the download list of G.A.M.M.A. comes from. Only tests set this.
     list: Option<String>,
+    /// The page of releases of this app. Only tests set this.
+    releases: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Followed {
+    by: String,
+    time: u64,
 }
 
 #[derive(Default)]
@@ -634,7 +644,7 @@ fn main() {
             open_package, stop_package, close_package, pick_option, pick_part, picture, install,
             play, set_play_options, show_folder, old_copies, delete_old_copies,
             jobs::stop_job, jobs::set_repo, jobs::open_repo, jobs::scene, jobs::sync_people, jobs::sign_in, jobs::sync_push,
-            jobs::sync_plan, jobs::sync_take, jobs::updates_check, jobs::updates_plan, jobs::updates_run,
+            jobs::sync_plan, jobs::sync_take, jobs::updates_check, jobs::updates_plan, jobs::updates_run, jobs::app_check, jobs::app_update,
             jobs::open_launcher_page
         ])
         .on_window_event(|window, event| {

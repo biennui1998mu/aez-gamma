@@ -38,6 +38,7 @@ export function mock(): Api {
   let repo = "biennui1998mu/gamma-mods";
   let along: Extras | null = query.has("asked") ? { xrrazom: true, mcm: true, saves: false } : null;
   let take: Extras | null = null;
+  const offer = query.has("newapp") ? { version: "0.5.1", size: 2_200_000, notes: ["Sửa lỗi lấy list bị dừng khi tên mod có dấu cách ở cuối", "Mở app nhanh hơn"] } : null;
   let stopped = false;
   let tellJob: (e: JobEvent) => void = () => {};
   const now = Date.now() / 1000;
@@ -65,7 +66,7 @@ export function mock(): Api {
   let tellUnpacked: (p: number) => void = () => {};
   const snap = (): Snapshot => ({
     install: query.has("none") ? null : { root: "G:\\GAMMA", gameDir: "G:\\Anomaly", version: "920", gamma, xrrazom },
-    app: "0.4.0", lines, undo: past.at(-1)?.label ?? null, redo: future.at(-1)?.label ?? null,
+    app: "0.5.0", lines, undo: past.at(-1)?.label ?? null, redo: future.at(-1)?.label ?? null,
     busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null, repo, along, take,
   });
   const change = (label: string, edit: (l: Line[]) => Line[]) => {
@@ -164,9 +165,15 @@ export function mock(): Api {
     takeList: async (chosen) => {
       take = chosen; await play("Tải mod của anh em", [["command", "git fetch origin (212 file)"], ["good", "Đã lắp xong list."]]); return { snapshot: await change("Lấy list của an-em-hai", (l) => l), undoable: true }; },
     checkUpdates: () => wait({
-      gamma: query.has("uptodate") || query.has("onlyxr") ? false : gamma.startsWith("12"), app: query.has("newapp") ? "0.5.0" : null, launcher: { here: "8.6", new: null },
+      gamma: query.has("uptodate") || query.has("onlyxr") ? false : gamma.startsWith("12"), launcher: { here: "8.6", new: null },
       xrrazom: { here: xrrazom, ownBuild: false, new: query.has("uptodate") || xrrazom === "1.6" ? null : "1.6" },
+      list: query.has("newlist") ? { by: "an-em-hai", time: now - 400 } : null,
     }, 300),
+    checkApp: () => (query.has("offline") ? refuse("Không lấy được dữ liệu từ mạng.") : wait(offer, 200)),
+    updateApp: async () => {
+      await play("Tải bản mới", [["command", "curl -L https://github.com/biennui1998mu/aez-gamma/releases"]]);
+      if (query.has("noinstaller")) throw { message: "Không mở được bộ cài. Phần mềm diệt virus có thể đã chặn.", detail: "os error 225" };
+    },
     planUpdates: async () => {
       await play("Đọc bản mới", [["command", "git fetch origin main"], ["output", "Xem bản xrRazom mới nhất trên trang của tác giả"]]);
       const none = query.has("uptodate");
@@ -180,7 +187,7 @@ export function mock(): Api {
           version: "1.6", day: "2026-12-26", old: query.has("fresh") ? null : xrrazom, ownBuild: false, unsure: query.has("unsure"), off: query.has("coopoff"), fresh: query.has("fresh"), files: 38, modName: "xrRazom Co-op", bytes: 227_210_273,
           edited: query.has("edited") ? ["gamedata/scripts/xrr_ui.script"] : [], over: query.has("edited") ? [{ name: "Anh Em Zone Fixpack", files: ["gamedata/scripts/xrr_money.script", "gamedata/configs/ui/xrr.xml"] }] : [],
         },
-        app: query.has("newapp") ? { version: "0.5.0", size: 2_200_000, notes: ["Kiểm và nâng cấp xrRazom", "App tự cập nhật"] } : null,
+        app: offer,
         launcher: { here: "8.6", new: query.has("newlauncher") ? "8.7" : null },
         troubles: query.has("trouble") ? [{ what: "gamma" as const, error: { message: "Không tải được trang. Kiểm tra mạng rồi thử lại.", detail: "curl: (6) Could not resolve host" } }] : [],
       };

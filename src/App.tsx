@@ -13,8 +13,8 @@ import { GoneDialog, LeftDialog, PushDialog, TakeDialog } from "./Previews";
 import { Settings } from "./Settings";
 import { Strip } from "./Strip";
 import { Sync } from "./Sync";
-import type { Extras, Finding, Left, Line, News, PackageView, People, Problem, Snapshot, TakePreview, Updates, Wanted } from "./types";
-import { newsOf, UpdatesDialog } from "./Updates";
+import type { Extras, Finding, Left, Line, News, Offer, PackageView, People, Problem, Snapshot, TakePreview, Updates, Wanted } from "./types";
+import { AppDialog, ListDialog, newsOf, popupOf, UpdatesDialog } from "./Updates";
 import { ago, gammaName, size } from "./words";
 import { Zone } from "./Zone";
 
@@ -29,6 +29,8 @@ type Ask =
   | { kind: "gone"; names: string[]; others: string[] }
   | { kind: "take"; preview: TakePreview }
   | { kind: "updates"; updates: Updates }
+  | { kind: "app"; offer: Offer }
+  | { kind: "list"; list: { by: string; time: number }; key: string }
   | { kind: "left"; left: Left[] };
 
 type Tab = "play" | "mods" | "sync" | "log";
@@ -44,6 +46,8 @@ interface Work {
 }
 
 const NOTE_TIME = 6000;
+/** How often an open app looks for something newer. */
+const LOOK_AGAIN = 30 * 60_000;
 const FILTERS: [Show, string][] = [["all", "Tất cả"], ["mine", "Mod tự thêm"], ["off", "Đang tắt"], ["trouble", "Có vấn đề"]];
 const EMPTY: ReadonlySet<string> = new Set();
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -106,6 +110,11 @@ export function App({ api }: { api: Api }) {
   const [people, setPeople] = useState<People | null>(null);
   const [peopleProblem, setPeopleProblem] = useState<Problem | null>(null);
   const [news, setNews] = useState<News | null>(null);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  /** Counts the times the app looked for something newer. */
+  const [round, setRound] = useState(0);
+  /** Popups that were put off. They come back when the app is opened again. */
+  const [later, setLater] = useState<ReadonlySet<string>>(EMPTY);
   const [scene, setScene] = useState<{ src: string; place: string | null } | null>(null);
   const log = useLog(api);
   const list = useRef<ListHandle>(null);
@@ -336,13 +345,35 @@ export function App({ api }: { api: Api }) {
     return () => void (stale = true);
   }, [api, root]);
   // Quiet when there is no network: the player came to play, not to update.
+  useEffect(() => setNews(null), [root, repo, gamma, xrrazom]);
   useEffect(() => {
     if (!root) return;
     let stale = false;
-    setNews(null);
     api.checkUpdates().then((found) => !stale && setNews(found), () => {});
     return () => void (stale = true);
-  }, [api, root, repo, gamma, xrrazom]);
+  }, [api, root, repo, gamma, xrrazom, round]);
+  useEffect(() => {
+    let stale = false;
+    api.checkApp().then((found) => !stale && setOffer(found), () => {});
+    return () => void (stale = true);
+  }, [api, round]);
+  useEffect(() => {
+    if (waiting) return;
+    const timer = setInterval(() => setRound((n) => n + 1), LOOK_AGAIN);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  // Never in the way of a game, of work, or of another question.
+  const popup = popupOf(news, offer, later);
+  const quiet = !!snap && !waiting && !ask && !dropping;
+  useEffect(() => {
+    if (!popup || !quiet || installing.current) return;
+    if (popup.kind === "app") setAsk({ kind: "app", offer: offer! });
+    else setAsk({ kind: "list", list: news!.list!, key: popup.key });
+  }, [popup?.key, quiet]);
+  const putOff = (key: string) => {
+    setLater((old) => new Set(old).add(key));
+    setAsk(null);
+  };
 
   const loadPeople = useCallback(async () => {
     setPeopleProblem(null);
@@ -406,6 +437,7 @@ export function App({ api }: { api: Api }) {
     if (!next) return;
     setSnap(next.snapshot);
     setSelected(EMPTY);
+    setNews((now) => now && { ...now, list: null });
     tell({ text: `Đã lấy list của ${preview.by}.`, undo: next.undoable });
   };
   const planUpdates = async () => {
@@ -552,7 +584,8 @@ export function App({ api }: { api: Api }) {
   const mendable = lines.some((l) => l.number !== null && trouble.has(l.name));
   const home = tab === "play" || !installed;
   const fill = percent100 !== null && <div className="fill" style={{ transform: `scaleX(${percent100 / 100})` }} />;
-  const newer = newsOf(news);
+  const newer = newsOf(news, offer);
+  const onlyApp = offer && !news?.gamma && !news?.xrrazom?.new ? offer : null;
   const razom = xrrazom ?? news?.xrrazom?.here;
 
   return (
@@ -582,7 +615,7 @@ export function App({ api }: { api: Api }) {
           <div className="hero-strip">{fill}{strip}</div>
           <div className="buttons">
             {mainButton}{seeTrouble}
-            {!waiting && (newer || mendable) && <button onClick={() => void planUpdates()}>{newer ?? "Tải lại mod trống"}</button>}
+            {!waiting && (newer || mendable) && <button onClick={() => (onlyApp && !mendable ? setAsk({ kind: "app", offer: onlyApp }) : void planUpdates())}>{newer ?? "Tải lại mod trống"}</button>}
             {working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}
             <span className="grow" />
             <p className="where">{installed
@@ -667,6 +700,12 @@ export function App({ api }: { api: Api }) {
           onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdates()} onLauncher={() => void api.openLauncherPage().catch(fail)}
           onUpdate={(wanted) => void update(ask.updates, wanted)} />
       )}
+      {ask?.kind === "app" && (
+        <AppDialog offer={ask.offer} here={snap.app} percent={log.step && log.step.total > 0 ? Math.min(100, (log.step.done / log.step.total) * 100) : null}
+          onLater={() => putOff(`app ${ask.offer.version}`)} onStop={() => void api.stopJob()}
+          onUpdate={() => { log.clearStep(); return api.updateApp().then(() => null, asProblem); }} />
+      )}
+      {ask?.kind === "list" && <ListDialog list={ask.list} onLater={() => putOff(ask.key)} onLook={() => { putOff(ask.key); void planTake(ask.list.by); }} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (
         <Dialog title={`${ask.list.length} mod đang trống`} onClose={() => setAsk(null)}

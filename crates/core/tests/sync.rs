@@ -944,60 +944,53 @@ fn an_installer_nobody_knows_changes_nothing() {
     }
 }
 
-/// Puts a version of the app into the repository, signed with `key`.
-fn publish(server: &Server, key: &minisign::SecretKey, version: &str, setup: &[u8], claimed: &[u8]) {
+/// Puts a version of the app on the page of releases, signed with `key`.
+fn publish(shop: &Shop, key: &minisign::SecretKey, version: &str, setup: &[u8], claimed: &[u8]) {
     use base64::Engine;
     use sha2::{Digest, Sha256};
     let sha: String = Sha256::digest(claimed).iter().map(|b| format!("{b:02x}")).collect();
-    let about = format!("{{\"version\":\"{version}\",\"file\":\"aez-{version}.exe\",\"sha256\":\"{sha}\",\"size\":{},\"notes\":[\"Mới\"]}}", claimed.len());
+    let about = format!("{{\"version\":\"{version}\",\"file\":\"Setup.exe\",\"sha256\":\"{sha}\",\"size\":{},\"notes\":[\"Mới\"]}}", claimed.len());
     let signature = minisign::sign(None, key, about.as_bytes(), None, None).unwrap().into_string();
-    let tmp = tempfile::tempdir().unwrap();
-    git(tmp.path(), &["clone", "-q", "-b", "main", &server.0.path().to_string_lossy(), "x"]);
-    let clone = tmp.path().join("x");
-    put(clone.join("app/app.json"), about);
-    put(clone.join("app/app.json.sig"), base64::engine::general_purpose::STANDARD.encode(signature));
-    put(clone.join(format!("app/aez-{version}.exe")), setup);
-    git(&clone, &["add", "-A"]);
-    git(&clone, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", version]);
-    git(&clone, &["push", "-q", "origin", "HEAD:main"]);
+    put(shop.tmp.path().join("app.json"), about);
+    put(shop.tmp.path().join("app.json.sig"), base64::engine::general_purpose::STANDARD.encode(signature));
+    put(shop.tmp.path().join("Setup.exe"), setup);
 }
 
 #[test]
 fn the_app_only_takes_what_its_maker_signed() {
     use base64::Engine;
-    let server = Server::new();
+    let shop = Shop::new(&[]);
     let minisign::KeyPair { pk, sk } = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let key = base64::engine::general_purpose::STANDARD.encode(pk.to_box().unwrap().to_string());
-    let mut pc = Pc::new(server.0.path(), MINE, MINE_MODS);
-    // Nobody has put an app there yet; then a list, which must live beside it.
-    let ask = |pc: &mut Pc, here: &str| pc.job(|_, sync, job| app::check(sync, &key, here, job));
-    assert!(ask(&mut pc, "0.4.0").unwrap().is_none());
-    pc.push().unwrap();
-    assert!(ask(&mut pc, "0.4.0").unwrap().is_none());
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let job = Job::new(&stop, &|_| {});
+    let dir = shop.tmp.path().join("here/update");
+    let ask = |here: &str| app::check(&shop.address, &key, here);
+    let fetch = |offer: &app::Offer| app::fetch(&shop.address, &dir, offer, &job);
+    // Nothing is released yet.
+    assert!(ask("0.4.0").unwrap().is_none());
 
-    publish(&server, &sk, "0.10.0", b"setup", b"setup");
-    let offer = ask(&mut pc, "0.9.9").unwrap().unwrap();
+    publish(&shop, &sk, "0.10.0", b"setup", b"setup");
+    let offer = ask("0.9.9").unwrap().unwrap();
     assert_eq!((offer.version.as_str(), offer.notes.len()), ("0.10.0", 1));
-    let setup = pc.job(|store, sync, job| app::fetch(sync, &store.inst, &offer, job)).unwrap();
-    assert_eq!(fs::read(setup).unwrap(), b"setup");
+    // What an earlier try left behind is not gone on with.
+    put(dir.join("aez-setup.exe.part"), "xx");
+    assert_eq!(fs::read(fetch(&offer).unwrap()).unwrap(), b"setup");
+    assert!(shop.asked.lock().unwrap().contains(&"/download/v0.10.0/Setup.exe".to_string()));
     // The same or an older one is not news, however well it is signed.
-    assert!(ask(&mut pc, "0.10.0").unwrap().is_none() && ask(&mut pc, "1.0.0").unwrap().is_none());
+    assert!(ask("0.10.0").unwrap().is_none() && ask("1.0.0").unwrap().is_none());
 
     // The installer was swapped for another.
-    publish(&server, &sk, "0.11.0", b"evil!", b"setup");
-    let offer = ask(&mut pc, "0.10.0").unwrap().unwrap();
-    assert!(pc.job(|store, sync, job| app::fetch(sync, &store.inst, &offer, job)).is_err());
-    assert!(!pc.store.inst.own_dir().join("app").exists());
+    publish(&shop, &sk, "0.11.0", b"evil!", b"setup");
+    assert!(fetch(&ask("0.10.0").unwrap().unwrap()).is_err());
+    assert!(!dir.exists());
 
-    // Somebody else's key.
+    // Somebody else's key, and no signature at all.
     let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap().sk;
-    publish(&server, &other, "0.12.0", b"evil!", b"evil!");
-    assert!(ask(&mut pc, "0.10.0").is_err());
-
-    // A list pushed afterwards leaves the folder of the app alone.
-    fs::write(pc.store.inst.mod_dir("Súng mới").join("gamedata/configs/gun.ltx"), "dame = 5").unwrap();
-    pc.push().unwrap();
-    assert!(git(server.0.path(), &["ls-tree", "-r", "--name-only", "main"]).contains("app/app.json.sig"));
+    publish(&shop, &other, "0.12.0", b"evil!", b"evil!");
+    assert!(ask("0.10.0").is_err());
+    fs::remove_file(shop.tmp.path().join("app.json.sig")).unwrap();
+    assert!(ask("0.10.0").is_err());
 }
 
 #[test]

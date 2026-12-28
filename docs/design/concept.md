@@ -104,8 +104,9 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 | Việc dài | vạch 3 px trên thanh máy (ở màn Chơi: trên dải mod) đầy dần bằng `amber`, theo số thật; chưa biết tổng thì không vẽ |
 | Hàng của người chơi | cao 92: tên 15/600, dòng chữ phụ 13, dải mod cao 28, nút phụ "Lấy list" bên phải |
 | Nhật ký | chữ Cascadia Mono 13 (đây là chữ của chương trình, cần thẳng cột), nền `soot`. Lệnh màu `bone`, lời chương trình `ash`, xong `moss`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
-| Có bản mới | góc dưới phải màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |
+| Có bản mới | góc dưới phải màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi. GAMMA và xrRazom chỉ có nút, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |
 | Chọn thứ cập nhật | một hộp thoại cho cả GAMMA, xrRazom và app: mỗi thứ một hàng công tắc (mẫu Phần đi kèm), dưới hàng là chi tiết mở ra được. Chỉ hiện thứ có bản mới; các thứ còn lại gom vào một dòng chữ phụ "… đã mới nhất". Thứ chưa cài (xrRazom) thì công tắc để tắt |
+| Popup bản mới | hộp thoại thường, tự bật khi app có bản mới hoặc người mình lấy list vừa đẩy bản mới. Tiêu đề nói cái gì mới, dưới là các dòng "có gì mới", hai nút: Để sau và nút chính. Lúc tải dùng đúng mẫu Chờ. Không bật khi đang chơi, đang chạy việc dài hay đang mở hộp thoại khác |
 | Phiên bản đang dùng | một hàng trong Cài đặt ghi cả ba bản, một nút "Kiểm tra" |
 | Phần đi kèm | hàng có công tắc, đúng mẫu công tắc trong Cài đặt: tên 15/600, dòng chữ phụ nói chuyện gì sẽ xảy ra. Dùng cả khi đẩy lên và khi lấy về; chỉ hiện phần thật sự có |
 | Báo kết quả | một dòng nổi trên thanh máy, ở màn Chơi thì dưới hàng thẻ, tự ẩn sau 6 giây, có nút Hoàn tác nếu lùi được |

@@ -1,6 +1,6 @@
 //! The long work: sharing lists over GitHub, and bringing G.A.M.M.A., xrRazom and the app up to date. Everything it does is shown in
 //! the window as it happens, and can be stopped.
-use crate::{moddb, steam_id, save_settings, snapshot, work, App, Settings, Snapshot, VERSION};
+use crate::{moddb, steam_id, save_settings, snapshot, work, App, Followed, Settings, Snapshot, VERSION};
 use aez_core::extras::Extras;
 use aez_core::gamma::{self, Left};
 use aez_core::git::github_name;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Default)]
@@ -49,26 +49,33 @@ async fn long<T: Send + 'static>(app: AppHandle, job: impl FnOnce(&AppHandle, &A
             inner.job = true;
             inst
         };
-        let _turn = Turn(state);
-        state.jobs.stop.store(false, Ordering::Relaxed);
-        // The same lines in a file, for when somebody else has to find out what happened.
-        let logs = inst.own_dir().join("logs");
-        let _ = std::fs::create_dir_all(&logs);
-        let file = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(logs.join("nhat-ky.txt")).ok());
-        let send = |event: Event| {
-            if let (Event::Log { text, again: false, .. }, Some(file)) = (&event, hold(&file).as_mut()) {
-                let _ = writeln!(file, "{text}");
-            }
-            let _ = app.emit("job", event);
-        };
-        let running = Job::new(&state.jobs.stop, &send);
-        let result = job(app, state, &inst, &running);
-        if let Err(e) = &result {
-            running.log(Tone::Bad, e.to_string());
-        }
-        result
+        shown(app, state, Some(&inst), |running| job(app, state, &inst, running))
     })
     .await
+}
+
+/// The caller has taken the place for the job; it is free again afterwards.
+fn shown<T>(app: &AppHandle, state: &App, inst: Option<&Instance>, job: impl FnOnce(&Job) -> Result<T>) -> Result<T> {
+    let _turn = Turn(state);
+    state.jobs.stop.store(false, Ordering::Relaxed);
+    // The same lines in a file, for when somebody else has to find out what happened.
+    let file = Mutex::new(inst.and_then(|inst| {
+        let logs = inst.own_dir().join("logs");
+        let _ = std::fs::create_dir_all(&logs);
+        std::fs::OpenOptions::new().create(true).append(true).open(logs.join("nhat-ky.txt")).ok()
+    }));
+    let send = |event: Event| {
+        if let (Event::Log { text, again: false, .. }, Some(file)) = (&event, hold(&file).as_mut()) {
+            let _ = writeln!(file, "{text}");
+        }
+        let _ = app.emit("job", event);
+    };
+    let running = Job::new(&state.jobs.stop, &send);
+    let result = job(&running);
+    if let Err(e) = &result {
+        running.log(Tone::Bad, e.to_string());
+    }
+    result
 }
 
 /// Runs a quiet question that nobody can stop, so it stops itself: without an end it would keep
@@ -100,6 +107,10 @@ fn list_address(app: &App) -> String {
     app.lock().settings.list.clone().unwrap_or_else(|| gamma::LIST_ADDRESS.into())
 }
 
+fn releases(app: &App) -> String {
+    app.lock().settings.releases.clone().unwrap_or_else(|| app::RELEASES.into())
+}
+
 /// Before files are swapped in: the game may have been started during the download.
 fn may_change(inner: &crate::Inner) -> Result<()> {
     if inner.running {
@@ -126,7 +137,11 @@ pub async fn set_repo(app: AppHandle, repo: String) -> Result<Snapshot> {
             return Err(Error::new("App đang tải hoặc đồng bộ. Hãy chờ xong rồi đổi."));
         }
         let repo = github_name(&repo).map(str::to_string).unwrap_or(repo);
-        inner.settings.repo = (!repo.is_empty() && repo != DEFAULT_REPO).then_some(repo);
+        let repo = (!repo.is_empty() && repo != DEFAULT_REPO).then_some(repo);
+        if repo != inner.settings.repo {
+            inner.settings.followed = None;
+        }
+        inner.settings.repo = repo;
         save_settings(app, &inner.settings)?;
         Ok(snapshot(&inner))
     })
@@ -232,20 +247,30 @@ pub async fn sync_push(app: AppHandle, drop_gone: bool, along: Extras) -> Result
         if sync.may_push(job) == Some(false) {
             return Err(Error::new("Tài khoản GitHub này chưa được mời vào repo. Nhờ chủ repo thêm bạn ở Settings, Collaborators."));
         }
-        sync.push(&lines, drop_gone, along, job)
+        let pushed = sync.push(&lines, drop_gone, along, job)?;
+        // What this PC sent itself is no news to it.
+        if state.lock().settings.followed.as_ref().is_some_and(|f| f.by == pushed.by) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let _ = remember(app, state, |s| s.followed = Some(Followed { by: pushed.by.clone(), time: now }));
+        }
+        Ok(pushed)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn sync_plan(app: AppHandle, name: String) -> Result<sync::Preview> {
-    long(app, move |_, state, inst, job| {
+    long(app, move |app, state, inst, job| {
         let _one = hold(&state.jobs.repo);
         let lines = Lines::of(state.lock().store()?);
         let steam = steam_id(&state.lock().settings, inst);
         let plan = Sync::open(inst, &address(state))?.steam(steam).plan(&lines, &name, job)?;
         let preview = plan.preview.clone();
         *hold(&state.jobs.list) = Some(plan);
+        // Nothing to take: this PC has that list already.
+        if preview.nothing {
+            let _ = remember(app, state, |s| s.followed = Some(Followed { by: preview.by.clone(), time: preview.time }));
+        }
         Ok(preview)
     })
     .await
@@ -270,6 +295,12 @@ pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Taken> {
         may_change(&inner)?;
         inner.conflicts = None;
         let undoable = sync.apply(inner.store()?, &plan, along, job)?;
+        let mut settings = inner.settings.clone();
+        settings.followed = Some(Followed { by: plan.preview.by.clone(), time: plan.preview.time });
+        // The list is in place; not being told of the next one is no reason to call that a failure.
+        if save_settings(app, &settings).is_ok() {
+            inner.settings = settings;
+        }
         Ok(Taken { snapshot: snapshot(&inner), undoable })
     })
     .await
@@ -283,33 +314,36 @@ pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Taken> {
 pub struct News {
     gamma: Option<bool>,
     xrrazom: Option<upgrade::State>,
-    app: Option<String>,
     launcher: Option<gamma::Launcher>,
+    /// A newer list of the player whose list is in use here.
+    list: Option<Followed>,
 }
 
 #[tauri::command]
 pub async fn updates_check(app: AppHandle) -> Result<News> {
     work(app, |_, state| {
-        let (inst, steam) = {
+        let (inst, steam, followed) = {
             let mut inner = state.lock();
             let inst = inner.store()?.inst.clone();
             let steam = steam_id(&inner.settings, &inst);
-            (inst, steam)
+            (inst, steam, inner.settings.followed.clone())
         };
         let inst = &inst;
         Ok(std::thread::scope(|scope| {
             let gamma = scope.spawn(|| briefly(|job| gamma::check(inst, &list_address(state), job)).ok());
             let xrrazom = scope.spawn(|| briefly(|job| upgrade::check(&Shop::open(inst), inst, steam.as_deref(), job)).ok());
             let launcher = scope.spawn(|| gamma::launcher(inst, gamma::LAUNCHER_PAGE).ok().flatten());
-            let app = scope.spawn(|| {
+            let list = scope.spawn(|| {
+                let followed = followed?;
                 let _one = hold(&state.jobs.repo);
-                briefly(|job| app::check(&Sync::open(inst, &address(state))?, app::KEY, VERSION, job)).ok().flatten()
+                let players = briefly(|job| Sync::open(inst, &address(state))?.players(job)).ok()?;
+                players.into_iter().find(|p| p.name == followed.by && p.time > followed.time).map(|p| Followed { by: p.name, time: p.time })
             });
             News {
                 gamma: gamma.join().ok().flatten(),
                 xrrazom: xrrazom.join().ok().flatten(),
-                app: app.join().ok().flatten().map(|o| o.version),
                 launcher: launcher.join().ok().flatten(),
+                list: list.join().ok().flatten(),
             }
         }))
     })
@@ -373,11 +407,7 @@ pub async fn updates_plan(app: AppHandle) -> Result<Updates> {
             }
             Err(error) => { job.check()?; note(XRRAZOM, error); None }
         };
-        let offer = {
-            let _one = hold(&state.jobs.repo);
-            Sync::open(inst, &address(state)).and_then(|sync| app::check(&sync, app::KEY, VERSION, job))
-        };
-        let offer = match offer {
+        let offer = match app::check(&releases(state), app::KEY, VERSION) {
             Ok(offer) => offer,
             Err(error) => { job.check()?; note(APP, error); None }
         };
@@ -453,15 +483,16 @@ fn update_xrrazom(state: &App, inst: &Instance, job: &Job) -> Result<()> {
 }
 
 /// Starts the installer of the new version. It opens the app again when it is done.
-fn update_app(app: &AppHandle, state: &App, inst: &Instance, job: &Job) -> Result<()> {
+fn update_app(app: &AppHandle, state: &App, inst: Option<&Instance>, job: &Job) -> Result<()> {
     let offer = hold(&state.jobs.app).clone().ok_or_else(|| Error::new("Hãy bấm Kiểm tra bản mới lại."))?;
-    let setup = {
-        let _one = hold(&state.jobs.repo);
-        app::fetch(&Sync::open(inst, &address(state))?, inst, &offer, job)?
-    };
+    let dir = app.path().app_local_data_dir().map_err(|e| Error::with("Không tìm được chỗ để tải bản mới.", e))?.join("update");
+    let setup = app::fetch(&releases(state), &dir, &offer, job)?;
+    job.check()?;
     may_change(&state.lock())?;
     // The installer closes everything that runs from this program, a game started from here included.
-    inst.check_can_change()?;
+    if let Some(inst) = inst {
+        inst.check_can_change()?;
+    }
     job.say("Đóng app để cài bản mới. App tự mở lại sau vài giây.");
     // The same words Tauri's own updater uses: a small window with a bar, no questions, start again.
     std::process::Command::new(&setup).args(["/P", "/R", "/UPDATE"]).spawn()
@@ -472,6 +503,39 @@ fn update_app(app: &AppHandle, state: &App, inst: &Instance, job: &Job) -> Resul
         app.exit(0);
     });
     Ok(())
+}
+
+/// A newer version of the app, asked quietly. Works before any folder was chosen.
+#[tauri::command]
+pub async fn app_check(app: AppHandle) -> Result<Option<app::Offer>> {
+    work(app, |_, state| {
+        let offer = app::check(&releases(state), app::KEY, VERSION)?;
+        *hold(&state.jobs.app) = offer.clone();
+        Ok(offer)
+    })
+    .await
+}
+
+/// Downloads the newest version, starts its installer and closes the app.
+#[tauri::command]
+pub async fn app_update(app: AppHandle) -> Result<()> {
+    work(app, |app, state| {
+        let inst = {
+            let mut inner = state.lock();
+            if inner.running || inner.job {
+                return Err(Error::new("Game đang mở hoặc app đang bận. Hãy chờ xong rồi cập nhật."));
+            }
+            inner.job = true;
+            inner.store.as_ref().map(|s| s.inst.clone())
+        };
+        shown(app, state, inst.as_ref(), |job| {
+            // Asked again: what was found when the app opened may have been mended or replaced since.
+            let offer = app::check(&releases(state), app::KEY, VERSION)?;
+            *hold(&state.jobs.app) = Some(offer.ok_or_else(|| Error::new("Bản mới vừa được gỡ xuống. App bạn đang dùng vẫn là bản mới nhất."))?);
+            update_app(app, state, inst.as_ref(), job)
+        })
+    })
+    .await
 }
 
 /// Brings up to date what the player chose. G.A.M.M.A. goes first, as the author of xrRazom asks,
@@ -488,7 +552,7 @@ pub async fn updates_run(app: AppHandle, wanted: Wanted) -> Result<Updated> {
             let result = job.check().and_then(|()| match what {
                 GAMMA => update_gamma(app, state, inst, job).map(|l| left = l),
                 XRRAZOM => update_xrrazom(state, inst, job),
-                _ => update_app(app, state, inst, job),
+                _ => update_app(app, state, Some(inst), job),
             });
             match result {
                 Ok(()) => done.push(what),

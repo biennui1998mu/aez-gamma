@@ -1,0 +1,115 @@
+# Push lên main: kiểm, đóng gói, cài thử trên Windows sạch.
+# Số bản trong Cargo.toml chưa từng phát hành thì ký, phát hành, rồi thử nâng cấp thật từ bản cũ.
+name: Kiểm và phát hành
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phat-hanh-${{ github.ref }}
+defaults:
+  run:
+    shell: bash
+env:
+  # Cùng trình biên dịch với máy phát triển: file exe không cần cài thêm gói Visual C++.
+  RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-gnu
+  CC: gcc
+
+jobs:
+  dong-goi:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then new=false; else new=true; fi
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          echo "Bản $version, chưa phát hành: $new"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci
+      - run: npm run check && npm test
+      - run: cargo test -p aez-core
+      - run: npx tauri build
+      - run: node scripts/try-setup.mjs "target/release/bundle/nsis/Anh Em Zone Launcher_${{ steps.version.outputs.version }}_x64-setup.exe" "${{ steps.version.outputs.version }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bo-cai
+          path: |
+            target/release/bundle/nsis/*_${{ steps.version.outputs.version }}_x64-setup.exe
+            anh/*.png
+
+  phat-hanh:
+    needs: dong-goi
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.dong-goi.outputs.new == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    outputs:
+      done: ${{ steps.key.outputs.there }}
+    steps:
+      - id: key
+        env:
+          AEZ_APP_KEY: ${{ secrets.AEZ_APP_KEY }}
+        run: |
+          if [ -n "$AEZ_APP_KEY" ]; then echo "there=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Chưa có secret AEZ_APP_KEY nên chưa ký, chưa phát hành bản ${{ needs.dong-goi.outputs.version }}. Bộ cài nằm ở mục bo-cai của lần chạy này."; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.there
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.key.outputs.there
+        with: { node-version: 24, cache: npm }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.there
+        with: { name: bo-cai, path: bo-cai }
+      # Không chạy script cài của gói nào ở nơi có khóa ký.
+      - run: npm ci --ignore-scripts
+        if: steps.key.outputs.there
+      - run: node scripts/publish.mjs --setup "$(find bo-cai -name '*-setup.exe')" --send
+        if: steps.key.outputs.there
+        env:
+          AEZ_APP_KEY: ${{ secrets.AEZ_APP_KEY }}
+          GH_TOKEN: ${{ github.token }}
+
+  # Bản cũ thật, trên máy sạch, thấy popup, bấm Cập nhật và tự mở lại bản vừa phát hành.
+  thu-nang-cap:
+    needs: [dong-goi, phat-hanh]
+    if: always() && needs.dong-goi.result == 'success' && (needs.phat-hanh.outputs.done == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci
+      - run: sed -i '0,/^version = ".*"/s//version = "0.0.1"/' Cargo.toml && npx tauri build
+      - run: node scripts/try-setup.mjs "target/release/bundle/nsis/Anh Em Zone Launcher_0.0.1_x64-setup.exe" 0.0.1 --to "${{ needs.dong-goi.outputs.version }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: nang-cap, path: anh/*.png }

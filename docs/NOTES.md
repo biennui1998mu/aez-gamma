@@ -65,10 +65,13 @@ Luật quyết định nằm ở `PLANNING.md`, mục "Cập nhật mọi thứ 
 - **xrRazom 1.6** thêm "Grass fix for GAMMA": tác giả dặn phải cập nhật GAMMA trước, nếu không game văng lúc tải. App luôn làm GAMMA trước xrRazom.
 - **Mod tự thêm không kiểm được bản mới:** 30 trong 34 mod không ghi tải từ đâu. Chúng đi theo list.
 - **GitHub cho mỗi địa chỉ mạng hỏi 60 lần một giờ.** Mỗi lần mở app tốn 1 lần, xem kỹ tốn thêm vài lần. Hết lượt thì app nói rõ và chờ. Diễn tập nhiều lần liên tiếp cũng hết lượt.
-- **App tự cập nhật:** app đọc `app/app.json` và `app/app.json.sig` trong repo chung. Chữ ký phải khớp khóa công khai trong `crates/core/src/app.rs`, số bản phải cao hơn, bộ cài phải đúng sha256. Đây là **ngoại lệ duy nhất** của luật "không đưa chương trình qua repo"; người có quyền ghi repo mà không có khóa thì chỉ chặn được cập nhật, không đưa được file lạ vào.
-- **Khóa ký** chỉ nằm trên máy của người phát hành, không lên Git. Mất khóa thì mọi người phải cài tay một lần; lộ khóa thì người khác ký được bản giả.
-- **Phát hành một bản:** tăng version (`Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json`), `npx tauri build`, viết vài dòng "có gì mới" vào một file chữ, rồi `node scripts/publish-app.mjs --notes <file>` để xem trước, thêm `--send` để đẩy. Chỉ đẩy khi anh Sơn đồng ý.
-- App 0.3.0 trở xuống không biết tự cập nhật: mọi người cài tay 0.4.0 một lần.
+- **App tự cập nhật (từ 0.5.0):** hỏi `app.json` và `app.json.sig` ở bản phát hành mới nhất của `aez-gamma`. Chữ ký phải khớp khóa công khai trong `crates/core/src/app.rs`, số bản phải cao hơn, bộ cài phải đúng sha256.
+- **Khóa ký** ở máy của người phát hành và ở secret `AEZ_APP_KEY` của repo, không bao giờ nằm trong Git. Mất khóa thì mọi người phải cài tay một lần; lộ khóa thì người khác ký được bản giả. Ai push được `main` cũng dùng được secret, nên chỉ mời người mình tin.
+- **Phát hành:** xem `README.md`. Làm tay khi cần: `node scripts/publish.mjs` để xem trước, thêm `--send` để phát hành. Script tự kiểm chữ ký với khóa trong app trước khi gửi.
+- **Phát hành hỏng:** không xóa rồi dùng lại số cũ; tăng số và phát hành bản sửa. App không bao giờ nhận số thấp hơn.
+- `scripts/try-setup.mjs` cài app thật nên chỉ chạy trên máy của GitHub.
+- Máy phát triển dùng Rust bản GNU: file exe không cần gói Visual C++. GitHub Actions dùng cùng bản đó.
+- App 0.4.0 trở xuống không biết chỗ phát hành này: ai đang dùng thì cài đè 0.5.0 bằng tay một lần.
 
 ## Cảnh sống (từ 0.4.0)
 
@@ -85,7 +88,7 @@ Luật quyết định nằm ở `PLANNING.md`, mục "Cập nhật mọi thứ 
 
 ## Cách kiểm app
 
-- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered`, `?signedout`, `?uninvited`, `?nobody`, `?offline`, `?blocked`, `?left`, `?slow`, `?fresh`, `?newapp`, `?unsure`, `?noscene` vào địa chỉ. Ảnh nền giả ở `sandbox/scene0.jpg`, tạo bằng test `views` trong `crates/core/tests/real.rs`. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
+- Giao diện trong trình duyệt với dữ liệu giả: `npm run dev`, thêm `?trouble`, `?none`, `?mo2`, `?recovered`, `?signedout`, `?uninvited`, `?nobody`, `?offline`, `?blocked`, `?left`, `?slow`, `?fresh`, `?newapp`, `?newlist`, `?noinstaller`, `?unsure`, `?noscene` vào địa chỉ. Ảnh nền giả ở `sandbox/scene0.jpg`, tạo bằng test `views` trong `crates/core/tests/real.rs`. `window.drop({kind:"drop",paths:["ask"]})` giả việc thả file (`simple`, `parts`, `ask`, `bad`).
 - App thật: đặt `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` rồi điều khiển qua cổng đó. Thư mục đang chọn nằm ở `%APPDATA%\vn.anhemzone.launcher\settings.json`; trỏ nó vào bản GAMMA giả khi thử thao tác ghi. Thêm `repo` (thư mục của một repo git trần) và `list` (file danh sách tải) để thử đồng bộ và cập nhật mà không đụng GitHub.
 - `crates/probe` chép thành `bin\AnomalyDX11AVX.exe` thì đóng vai game, tự chạy 14 giây và ghi `report.txt`.
 

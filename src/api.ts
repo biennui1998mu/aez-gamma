@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Conflicts, Extras, Finding, GameEvent, JobEvent, News, PackageView, People, Problem, Pushed, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
+import type { Conflicts, Extras, Finding, GameEvent, JobEvent, News, Offer, PackageView, People, Problem, Pushed, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
 
 export type DropEvent = { kind: "over" } | { kind: "leave" } | { kind: "drop"; paths: string[] };
 
@@ -40,6 +40,10 @@ export interface Api {
   planList(name: string): Promise<TakePreview>;
   takeList(along: Extras): Promise<{ snapshot: Snapshot; undoable: boolean }>;
   checkUpdates(): Promise<News>;
+  /** A newer version of the app itself. Works before a folder was chosen. */
+  checkApp(): Promise<Offer | null>;
+  /** Downloads it, starts its installer and closes the app. */
+  updateApp(): Promise<void>;
   planUpdates(): Promise<Updates>;
   update(wanted: Wanted): Promise<Updated>;
   openLauncherPage(): Promise<void>;
@@ -88,6 +92,8 @@ const real: Api = {
   planList: (name) => invoke("sync_plan", { name }),
   takeList: (along) => invoke("sync_take", { along }),
   checkUpdates: () => invoke("updates_check"),
+  checkApp: () => invoke("app_check"),
+  updateApp: () => invoke("app_update"),
   planUpdates: () => invoke("updates_plan"),
   update: (wanted) => invoke("updates_run", { wanted }),
   openLauncherPage: () => invoke("open_launcher_page"),

@@ -1,14 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Option } from "./Along";
 import { Dialog } from "./Dialog";
 import { Names } from "./Previews";
-import type { News, Snapshot, Updates, Wanted } from "./types";
-import { bare, gammaName, size } from "./words";
+import type { News, Offer, Problem, Snapshot, Updates, Wanted } from "./types";
+import { ago, bare, gammaName, size } from "./words";
 
 /** What the button beside Chơi is about, or nothing when all is up to date. */
-export function newsOf(news: News | null): string | null {
-  const names = [news?.gamma && "GAMMA", news?.xrrazom?.new && "xrRazom", news?.app && "app"].filter((n) => !!n);
+export function newsOf(news: News | null, offer: Offer | null): string | null {
+  const names = [news?.gamma && "GAMMA", news?.xrrazom?.new && "xrRazom", offer && "app"].filter((n) => !!n);
   return names.length > 1 ? "Cập nhật" : names[0] ? `Cập nhật ${names[0]}` : null;
+}
+
+/** What opens by itself: the app first, because a mended app may be what the list needs. `later` holds what was put off. */
+export function popupOf(news: News | null, offer: Offer | null, later: ReadonlySet<string>): { key: string; kind: "app" | "list" } | null {
+  const app = offer && `app ${offer.version}`;
+  if (app && !later.has(app)) return { key: app, kind: "app" };
+  const list = news?.list && `list ${news.list.by} ${news.list.time}`;
+  if (list && !later.has(list)) return { key: list, kind: "list" };
+  return null;
 }
 
 /** What is on already without asking: everything newer, but nothing the player does not have or built himself. */
@@ -94,6 +103,50 @@ export function UpdatesDialog(props: {
           {t.error.detail && <details><summary>Chi tiết</summary>{t.error.detail}</details>}</div>
       ))}
       {fine && <p className="quiet">{fine[0]!.toUpperCase() + fine.slice(1)}{some ? " đã mới nhất." : "."}</p>}
+    </Dialog>
+  );
+}
+
+/** Opens by itself when the app has a newer version, and stays until that is installed or put off. */
+export function AppDialog(props: { offer: Offer; here: string; /** Of the download, when known. */ percent: number | null; onLater: () => void; onStop: () => void; onUpdate: () => Promise<Problem | null> }) {
+  const { offer } = props;
+  const [state, setState] = useState<"asking" | "loading" | "closing">("asking");
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const start = async () => {
+    setProblem(null);
+    setState("loading");
+    const failed = await props.onUpdate();
+    setProblem(failed);
+    setState(failed ? "asking" : "closing");
+  };
+  // Should the app still be here after that, the window must not stay locked behind this.
+  useEffect(() => {
+    if (state !== "closing") return;
+    const timer = setTimeout(() => setState("asking"), 15000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const busy = state !== "asking";
+  return (
+    <Dialog title="Có bản app mới" progress={state === "loading" ? props.percent : null} onClose={busy ? undefined : props.onLater}
+      actions={state === "closing" ? undefined : state === "loading" ? <button onClick={props.onStop}>Dừng</button> : <>
+        <span className="quiet">Tải {size(offer.size)}</span>
+        <button onClick={props.onLater}>Để sau</button>
+        <button className="main" data-first onClick={() => void start()}>{problem ? "Thử lại" : "Cập nhật"}</button></>}>
+      <p>Từ bản {props.here} lên {offer.version}.</p>
+      {offer.notes.length > 0 && <ul className="plain">{offer.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <p className="quiet">{state === "loading" ? "Đang tải bản mới" : state === "closing" ? "App đang đóng để cài, rồi tự mở lại sau vài giây." : "App tự đóng, cài rồi mở lại. Mod, save và cài đặt giữ nguyên."}</p>
+      {problem && <div className="notice bad">{problem.message}{problem.detail && <details><summary>Chi tiết</summary>{problem.detail}</details>}</div>}
+    </Dialog>
+  );
+}
+
+/** Opens by itself when somebody whose list is in use here has pushed a newer one. */
+export function ListDialog(props: { list: { by: string; time: number }; onLater: () => void; onLook: () => void }) {
+  return (
+    <Dialog title={`${props.list.by} có list mới`} onClose={props.onLater}
+      actions={<><button onClick={props.onLater}>Để sau</button><button className="main" data-first onClick={props.onLook}>Xem thay đổi</button></>}>
+      <p>Đẩy {ago(props.list.time)}, mới hơn list bạn đang dùng.</p>
+      <p className="quiet">App cho xem sẽ thêm, đổi, tắt mod nào trước. Chưa đổi gì cho tới khi bạn bấm lấy.</p>
     </Dialog>
   );
 }
