@@ -57,13 +57,16 @@ async function look(ms = 60_000) {
   const send = (method, params = {}) => new Promise((r) => { open.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const run = async (code) => (await send("Runtime.evaluate", { expression: code, returnByValue: true, awaitPromise: true })).result.value;
   const until = async (code) => { for (; !(await run(`!!(${code})`)); await wait(200)) if (Date.now() > end) throw new Error(`Không thấy: ${code}\n${await run("document.body.innerText")}`); };
+  /** The page this was opened for is gone, even when another one answers at the same port by now. */
+  let gone = false;
+  ws.onclose = () => (gone = true);
   const shot = async (name) => writeFileSync(`anh/${name}.png`, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
   // Versions before 0.6.0 said "Chọn thư mục GAMMA để bắt đầu".
   await until("document.querySelector('.hero h1')?.textContent.includes('GAMMA')");
   // On a small screen the button must not end up below the edge.
   const low = await run("(() => { const b = document.querySelector('.hero .main').getBoundingClientRect(); return b.bottom + screenY + (outerHeight - innerHeight) - screen.availHeight; })()");
   if (low > 0) throw new Error(`Nút chính nằm dưới mép màn hình ${low} px.`);
-  return { run, until, shot, version: await run("window.__TAURI_INTERNALS__.invoke('refresh').then((s) => s.app)") };
+  return { run, until, shot, gone: () => gone, version: await run("window.__TAURI_INTERNALS__.invoke('refresh').then((s) => s.app)") };
 }
 const end = async () => { try { execFileSync("taskkill", ["/F", "/IM", "aez-launcher.exe"], { stdio: "ignore" }); } catch { /* closed already */ } await wait(3000); };
 const same = (is, should, what) => { if (is !== should) throw new Error(`${what}: ${is}, cần ${should}`); console.log(`${what}: ${is}`); };
@@ -82,7 +85,7 @@ if (to) {
   // The app closes, the installer runs, and the new version opens by itself.
   for (let i = 0; ; i++) {
     await wait(500);
-    try { await fetch(`http://127.0.0.1:${PORT}/json`); } catch { break; }
+    if (app.gone()) break;
     // Says what the app shows meanwhile. No answer: the page is closing.
     if (i % 10 === 0) console.log(`${i / 2} giây:`, await Promise.race([app.run("(document.querySelector('dialog[open]') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 300)"), wait(2000)]));
     if (i > 360) {
