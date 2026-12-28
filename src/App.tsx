@@ -11,9 +11,10 @@ import { ModList, type ListHandle } from "./ModList";
 import { alongText, EVERYTHING } from "./Along";
 import { GoneDialog, LeftDialog, PushDialog, TakeDialog } from "./Previews";
 import { Settings } from "./Settings";
+import { PARTS, partOf, Setup } from "./Setup";
 import { Strip } from "./Strip";
 import { Sync } from "./Sync";
-import type { Extras, Finding, Left, Line, News, Offer, PackageView, People, Problem, Snapshot, TakePreview, Updates, Wanted } from "./types";
+import type { Extras, Finding, Left, Line, News, Offer, PackageView, People, Problem, Ready, SetupLook, Snapshot, TakePreview, Updates, Wanted } from "./types";
 import { AppDialog, ListDialog, newsOf, popupOf, UpdatesDialog } from "./Updates";
 import { ago, gammaName, size } from "./words";
 import { Zone } from "./Zone";
@@ -31,16 +32,20 @@ type Ask =
   | { kind: "updates"; updates: Updates }
   | { kind: "app"; offer: Offer }
   | { kind: "list"; list: { by: string; time: number }; key: string }
+  | { kind: "ready"; ready: Ready }
   | { kind: "left"; left: Left[] };
 
-type Tab = "play" | "mods" | "sync" | "log";
+type Tab = "play" | "mods" | "sync" | "log" | "setup";
 const TABS: [Tab, string][] = [["play", "Chơi"], ["mods", "Mod"], ["sync", "Đồng bộ"], ["log", "Nhật ký"]];
+/** Before there is anything to play. */
+const FIRST_TABS: [Tab, string][] = [["play", "Bắt đầu"], ["setup", "Cài từ đầu"]];
 
 /** The long work, while it runs and how it ended. */
 interface Work {
   title: string;
   state: "running" | "good" | "bad";
   text: string;
+  detail?: string;
   /** It only reads the mods, so the game may run meanwhile. */
   quiet?: boolean;
 }
@@ -109,6 +114,7 @@ export function App({ api }: { api: Api }) {
   const [goal, setGoal] = useState<string | null>(null);
   const [work, setWork] = useState<Work | null>(null);
   const [stopping, setStopping] = useState(false);
+  const [look, setLook] = useState<SetupLook | null>(null);
   const [people, setPeople] = useState<People | null>(null);
   const [peopleProblem, setPeopleProblem] = useState<Problem | null>(null);
   const [news, setNews] = useState<News | null>(null);
@@ -316,15 +322,19 @@ export function App({ api }: { api: Api }) {
   };
 
   const canInstall = installed && !waiting;
+  const onAnomaly = useRef<(from: "file" | "folder" | "net", path: string | null) => void>(() => {});
   useEffect(() => api.onUnpacked(setPercent), [api]);
   useEffect(() => api.onDrop((event) => {
     if (event.kind === "over") setDropping(true);
     else setDropping(false);
     if (event.kind !== "drop") return;
-    if (!installed) tell({ text: "Hãy chọn thư mục GAMMA trước, rồi kéo mod vào.", bad: true });
+    if (!installed) {
+      const path = event.paths[0];
+      if (path && !working) onAnomaly.current(/\.\w{2,3}$/.test(path) ? "file" : "folder", path);
+    }
     else if (waiting) tell({ text: "Chưa cài được mod khi game hoặc Mod Organizer đang mở.", bad: true });
     else add(event.paths);
-  }), [api, add, installed, tell, waiting]);
+  }), [api, add, installed, tell, waiting, working]);
 
   // ---------------------------------------------------------------- playing
 
@@ -404,18 +414,19 @@ export function App({ api }: { api: Api }) {
   }, [onSync, root, repo, loadPeople]);
 
   /** Runs one long job in the log. Gives nothing back when it failed or was stopped. */
-  const run = async <T,>(title: string, job: () => Promise<T>, text: (result: T) => string, quiet = false): Promise<T | undefined> => {
+  const run = async <T,>(title: string, job: () => Promise<T>, text: (result: T) => string, quiet = false, place: Tab = "log"): Promise<T | undefined> => {
     log.clearStep();
     setNote(null);
     setStopping(false);
     setWork({ title, state: "running", text: "Đang chuẩn bị", quiet });
-    setTab("log");
+    setTab(place);
     try {
       const result = await job();
       setWork({ title, state: "good", text: text(result) });
       return result;
     } catch (error) {
-      setWork({ title, state: "bad", text: asProblem(error).message });
+      const { message, detail } = asProblem(error);
+      setWork({ title, state: "bad", text: message, detail });
       // The mods on disk may have moved on, for example when the last step was refused.
       api.refresh().then(setSnap, () => {});
       return undefined;
@@ -487,6 +498,41 @@ export function App({ api }: { api: Api }) {
     void api.stopJob();
   };
 
+  // ---------------------------------------------------------------- from nothing
+
+  // What lies on the disk says how far it is, so it is looked at again when another part begins.
+  const part = partOf(log.step?.title);
+  const onSetup = tab === "setup" && !installed;
+  useEffect(() => {
+    if (!onSetup) return;
+    let stale = false;
+    api.setupLook().then((found) => !stale && setLook(found), fail);
+    return () => void (stale = true);
+  }, [api, fail, onSetup, part, working]);
+  /** A choice for the installation from nothing. What went wrong before may be settled by it. */
+  const settle = async (choice: Promise<SetupLook | null>) => {
+    try {
+      const found = await choice;
+      if (!found) return;
+      setLook(found);
+      setWork(null);
+      setNote(null);
+    } catch (error) {
+      fail(error);
+    }
+  };
+  onAnomaly.current = (from, path) => {
+    if (tab !== "setup") setTab("setup");
+    void settle(api.setupAnomaly(from, path));
+  };
+  const setup = async () => {
+    const ready = await run("Cài từ đầu", api.setupRun, () => "Đã cài xong.", false, "setup");
+    if (!ready) return;
+    setSnap(ready.snapshot);
+    setTab("play");
+    setAsk({ kind: "ready", ready });
+  };
+
   // ---------------------------------------------------------------- the list
 
   const wrong = useMemo(() => (findings ?? []).filter((f) => !f.expected), [findings]);
@@ -548,7 +594,13 @@ export function App({ api }: { api: Api }) {
   const choose = async () => {
     try {
       const picked = await api.chooseFolder();
-      if (picked) { setSnap(picked); setNote(null); setSelected(EMPTY); }
+      if (!picked) return;
+      setSnap(picked);
+      setNote(null);
+      setSelected(EMPTY);
+      // Unpacked, but never installed: the other screen finishes it.
+      if (!picked.install) setTab("setup");
+      else if (tab === "setup") setTab("play");
     } catch (error) {
       fail(error);
     }
@@ -575,14 +627,14 @@ export function App({ api }: { api: Api }) {
     </div>
   );
 
-  const status = !installed ? "Chọn thư mục GAMMA để bắt đầu"
+  const status = !installed ? (working ? "Đang cài" : snap.unfinished ? "Đang cài dở" : "Chưa có GAMMA")
     : running ? "Game đang chạy"
     : snap.busy === "mod_organizer" ? "Mod Organizer đang mở"
     : snap.busy === "gamma_launcher" ? "GAMMA Launcher đang mở"
     : working ? work.title
     : wrong.length ? `${wrong.length} mod đang trống`
     : "Sẵn sàng vào Zone";
-  const under = !installed ? "Đó là thư mục chứa file ModOrganizer.exe."
+  const under = !installed ? (working ? "Cứ để app mở cho tới khi xong." : snap.unfinished ? "Những gì đã tải vẫn còn, app làm nốt phần còn lại." : "Chưa có gì thì app tải và cài hết. Đã cài rồi thì chỉ cho app thư mục GAMMA, chơi được ngay.")
     : running ? "Danh sách mod mở khóa lại khi thoát game."
     : snap.busy ? "Đóng chương trình đó để chơi hoặc đổi mod ở đây."
     : working ? (work.quiet ? "Cứ chơi trong lúc này. Đổi mod thì chờ xong." : "Chơi và đổi mod được lại khi việc này xong.")
@@ -591,7 +643,7 @@ export function App({ api }: { api: Api }) {
   const mainButton = installed
     ? <button className="main" disabled={taken || (working && !work.quiet)} onClick={() => void play()}
         onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)} onFocus={(e) => setNear(e.currentTarget.matches(":focus-visible"))} onBlur={() => setNear(false)}>{running ? "Đang chơi" : "Chơi"}</button>
-    : <button className="main" onClick={() => void choose()}>Chọn thư mục</button>;
+    : <button className="main" onClick={() => setTab("setup")}>{working ? "Xem" : snap.unfinished ? "Cài tiếp" : "Cài từ đầu"}</button>;
   const strip = installed && <Strip groups={marks} onPick={goTo} />;
   const seeTrouble = wrong.length > 0 && !snap.busy && !running && (
     <button onClick={() => { setTab("mods"); setSearch(""); setShow("trouble"); }}>Xem mod trống</button>
@@ -606,6 +658,12 @@ export function App({ api }: { api: Api }) {
       : people && !people.me ? "Bấm nút sẽ mở GitHub để đăng nhập trước."
       : "Bạn chưa đẩy list lần nào.",
     action: <button className="main" disabled={working || !people || people.mayPush === false} onClick={askPush}>Đồng bộ lên GitHub</button>,
+  } : tab === "setup" ? {
+    title: working ? "Đang cài" : work?.state === "bad" ? "Chưa cài xong" : look?.problem ? "Chưa cài được ở đây" : look?.begun ? "Sẵn sàng cài tiếp" : "Sẵn sàng cài",
+    text: working ? (stopping ? "Đang dừng" : log.step ? `${log.step.title}${percent100 === null ? "" : `, ${percent100}%`}` : work.text)
+      : work?.state === "bad" ? work.text : look?.problem?.message ?? "Bấm một lần, app tải và cài hết các phần còn thiếu.",
+    action: working ? <button disabled={stopping} onClick={stop}>Dừng</button>
+      : <button className="main" disabled={!look || !!look.problem} onClick={() => void setup()}>{look?.begun ? "Cài tiếp" : "Cài"}</button>,
   } : tab === "log" ? {
     title: work?.title ?? "Chưa chạy việc gì",
     text: !work ? "Nhật ký trống."
@@ -615,7 +673,7 @@ export function App({ api }: { api: Api }) {
   } : { title: status, text: under, action: mainButton };
   // Only mods from the list of G.A.M.M.A. have an address to fetch them from again.
   const mendable = lines.some((l) => l.number !== null && trouble.has(l.name));
-  const home = tab === "play" || !installed;
+  const home = tab === "play" || (!installed && tab !== "setup");
   const fill = percent100 !== null && <div className="fill" style={{ transform: `scaleX(${percent100 / 100})` }} />;
   const newer = newsOf(news, offer);
   const onlyApp = offer && !news?.gamma && !news?.xrrazom?.new ? offer : null;
@@ -626,11 +684,11 @@ export function App({ api }: { api: Api }) {
       <Zone src={scene?.src ?? null} dim={!home && !dropping} live={home && !ask} near={near} dropping={dropping} busy={working} storm={running} />
       <nav className="top">
         <strong>Anh Em Zone</strong>
-        {installed && (
+        {(
           <div className="tabs" role="tablist">
-            {TABS.map(([value, text]) => (
+            {(installed ? TABS : FIRST_TABS).map(([value, text]) => (
               <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>
-                {text}{value === "log" && working && <span className="tab-now">{percent100 === null ? "đang chạy" : `${percent100}%`}</span>}
+                {text}{value === (installed ? "log" : "setup") && working && <span className="tab-now">{percent100 === null ? "đang chạy" : `${percent100}%`}</span>}
               </button>
             ))}
           </div>
@@ -648,8 +706,9 @@ export function App({ api }: { api: Api }) {
           <div className="hero-strip">{fill}{strip}</div>
           <div className="buttons">
             {mainButton}{seeTrouble}
-            {!waiting && (newer || mendable) && <button onClick={() => (onlyApp && !mendable ? setAsk({ kind: "app", offer: onlyApp }) : void planUpdates())}>{newer ?? "Tải lại mod trống"}</button>}
-            {working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}
+            {!installed && !working && <button onClick={() => void choose()}>Đã có GAMMA</button>}
+            {!waiting && (installed ? newer || mendable : onlyApp) && <button onClick={() => (onlyApp && !mendable ? setAsk({ kind: "app", offer: onlyApp }) : void planUpdates())}>{newer ?? "Tải lại mod trống"}</button>}
+            {installed && working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}
             <span className="grow" />
             <p className="where">{installed
               ? <>{scene?.place && <b>{scene.place}</b>}{gammaName(gamma ?? "")}{razom && <><br />xrRazom {razom}</>}</>
@@ -662,6 +721,10 @@ export function App({ api }: { api: Api }) {
             <Sync repo={snap.repo} people={people} problem={peopleProblem} locked={waiting}
               along={mine && snap.along && people?.mayPush !== false ? alongText(snap.along) : null} onAlong={() => setAsk({ kind: "push" })} onReload={() => void loadPeople()}
               onOpen={() => void api.openRepo().catch(fail)} onTake={(name) => void planTake(name)} />
+          ) : tab === "setup" ? (
+            <Setup look={look} step={log.step?.title} working={working} log={log.lines}
+              problem={work?.state === "bad" ? { message: work.text, detail: work.detail ?? "" } : null}
+              onPlace={() => void settle(api.setupPlace())} onAnomaly={(from) => onAnomaly.current(from, null)} onPage={(page) => void api.setupPage(page).catch(fail)} />
           ) : tab === "log" ? <Log lines={log.lines} /> : (
             <main className="mods">
               <div className="tools">
@@ -693,7 +756,7 @@ export function App({ api }: { api: Api }) {
               </div>
             </main>
           )}
-          <section className={work?.state === "bad" && tab === "log" ? "console bad" : "console"} data-wide={tab !== "mods" || undefined}>
+          <section className={work?.state === "bad" && (tab === "log" || tab === "setup") ? "console bad" : "console"} data-wide={tab !== "mods" || undefined}>
             {fill}
             <div><h2>{bar.title}</h2><p title={bar.text}>{bar.text}</p></div>
             {tab === "mods" && strip}
@@ -701,7 +764,7 @@ export function App({ api }: { api: Api }) {
           </section>
         </div>
       )}
-      <section className="drop" aria-hidden={!dropping}><h2>Thả ra để cài</h2><p>File zip, 7z, rar, hoặc cả thư mục mod.</p></section>
+      <section className="drop" aria-hidden={!dropping}><h2>{installed ? "Thả ra để cài" : "Thả ra để dùng"}</h2><p>{installed ? "File zip, 7z, rar, hoặc cả thư mục mod." : "File Anomaly-1.5.3-Full.2.7z, hoặc thư mục Anomaly đang có."}</p></section>
 
       {note && (
         <div ref={onTop} popover="manual" className={note.bad ? "note bad" : "note"} role={note.bad ? "alert" : "status"} key={note.id}>
@@ -735,6 +798,20 @@ export function App({ api }: { api: Api }) {
       )}
       {appDialog}
       {ask?.kind === "list" && <ListDialog list={ask.list} onLater={() => putOff(ask.key)} onLook={() => { putOff(ask.key); void planTake(ask.list.by); }} />}
+      {ask?.kind === "ready" && (
+        <Dialog title="Đã cài xong GAMMA" onClose={() => setAsk(null)}
+          actions={<><button onClick={() => setAsk(null)}>Để sau</button><button className="main" onClick={() => { setAsk(null); setTab("sync"); }}>Xem list của anh em</button></>}>
+          <p>Lấy list của một người bạn để có cùng mod và chơi chung với họ. Bản GAMMA gốc thì bấm Chơi là vào được luôn.</p>
+          {ask.ready.windows.length > 0 && <div className="notice bad">
+            <p>Windows còn thiếu {ask.ready.windows.map((p) => PARTS[p]).join(" và ")}, game có thể không mở được.</p>
+            {ask.ready.windows.map((p) => <button key={p} className="link" onClick={() => void api.setupPage(p).catch(fail)}>Tải {PARTS[p]}</button>)}
+          </div>}
+          {ask.ready.left.length > 0 && <details className="names">
+            <summary>{ask.ready.left.length} mod chưa tải được, bấm Tải lại mod trống sau</summary>
+            <ul>{ask.ready.left.map((l) => <li key={l.name}>{l.name}: {l.why}</li>)}</ul>
+          </details>}
+        </Dialog>
+      )}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (
         <Dialog title={`${ask.list.length} mod đang trống`} onClose={() => setAsk(null)}

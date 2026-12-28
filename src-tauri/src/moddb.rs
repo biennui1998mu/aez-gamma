@@ -72,6 +72,10 @@ impl Browser {
             if started {
                 let bytes: u64 = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
                 job.send(Event::Log { tone: Tone::Output, text: format!("đã tải {:.1} MB", bytes as f64 / 1e6), again: metering });
+                // Only the game itself is large enough to deserve the bar.
+                if let Some(size) = row.size {
+                    job.step(&format!("Tải {}", row.title), bytes.min(size), size);
+                }
                 metering = true;
             } else if start.elapsed() > GIVE_UP {
                 return Err(Error::new(format!("Trang ModDB của {} không đưa file ra.", row.title)));

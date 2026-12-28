@@ -224,6 +224,25 @@ input { user-select: text; cursor: text; }
 .person h3 .quiet { font-weight: 400; }
 .person .strip { height: 24px; margin-bottom: 8px; }
 
+/* from nothing */
+.setup { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+.steps { overflow-y: auto; scrollbar-color: var(--seam) transparent; }
+.step { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; min-height: 72px; padding: 14px 24px; border-bottom: 1px solid var(--seam); }
+.step > div:not(.buttons) { flex: 1 1 200px; min-width: 0; }
+.step p { margin-top: 2px; overflow-wrap: anywhere; }
+.step .buttons { align-items: center; margin-left: 30px; }
+.step .buttons .link, .guide .link { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
+.step .mark { align-self: flex-start; margin-top: 2px; border-color: var(--seam); }
+.step[data-state="done"] .mark { background: var(--bone); border-color: var(--bone); color: var(--soot); }
+.step[data-state="now"] .mark { border-color: var(--amber); }
+.step[data-state="bad"] .mark { border-color: var(--rust); }
+.step[data-state="bad"] p { color: var(--rust); }
+.setup > .log, .guide { border-left: 1px solid var(--seam); }
+.guide { overflow-y: auto; padding: 16px 24px; display: grid; gap: 12px; align-content: start; scrollbar-color: var(--seam) transparent; }
+.guide p { max-width: 60ch; }
+.guide h3:not(:first-child) { margin-top: 8px; }
+.guide details { user-select: text; overflow-wrap: anywhere; white-space: pre-line; }
+
 /* the log */
 .log {
   padding: 16px 24px; overflow-y: auto; background: var(--soot); outline-offset: -2px;

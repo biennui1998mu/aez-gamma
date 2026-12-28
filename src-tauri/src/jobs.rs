@@ -54,8 +54,9 @@ async fn long<T: Send + 'static>(app: AppHandle, job: impl FnOnce(&AppHandle, &A
 }
 
 /// The caller has taken the place for the job; it is free again afterwards.
-fn shown<T>(app: &AppHandle, state: &App, inst: Option<&Instance>, job: impl FnOnce(&Job) -> Result<T>) -> Result<T> {
+pub(crate) fn shown<T>(app: &AppHandle, state: &App, inst: Option<&Instance>, job: impl FnOnce(&Job) -> Result<T>) -> Result<T> {
     let _turn = Turn(state);
+    let _awake = aez_core::job::Awake::new();
     state.jobs.stop.store(false, Ordering::Relaxed);
     // The same lines in a file, for when somebody else has to find out what happened.
     let file = Mutex::new(inst.and_then(|inst| {

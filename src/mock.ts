@@ -1,6 +1,6 @@
 /** A made-up installation for working on the window in a browser. Never part of the built app. */
 import type { Api, DropEvent } from "./api";
-import type { Extras, Finding, JobEvent, Line, PackageView, People, Snapshot } from "./types";
+import type { Extras, Finding, JobEvent, Line, PackageView, People, SetupLook, Snapshot } from "./types";
 
 const GROUPS = ["Nền tảng", "Âm thanh", "Đồ họa và thời tiết", "Hoạt ảnh và mô hình", "Vũ khí", "Giao diện", "Sinh tồn", "Quái vật", "Nhiệm vụ", "Shaders", "Mods of Mod"];
 const WORDS = ["Weapon", "Better", "Sound", "Overhaul", "Hud", "Zone", "Night", "Reload", "Textures", "Repair", "Ammo", "Dynamic", "Mutant", "Scopes", "Patch", "Weathers"];
@@ -63,8 +63,14 @@ export function mock(): Api {
       }
     }
   };
+  const look: SetupLook = {
+    root: "D:\\STALKER\\GAMMA", gameDir: "D:\\STALKER\\Anomaly", archive: null, begun: query.has("half"), windows: query.has("half") ? [] : ["direct_x"],
+    tools: query.has("half"), game: query.has("half") ? "here" : "wanted", mods: query.has("half") ? [212, 483] : null, free: 861e9, need: query.has("half") ? 71e9 : 150e9,
+    problem: query.has("small") ? { message: "Ổ D: thiếu 30 GB. Dọn bớt, hoặc chọn chỗ khác.", detail: "" } : null,
+  };
   let tellUnpacked: (p: number) => void = () => {};
   const snap = (): Snapshot => ({
+    unfinished: query.has("none") && look.begun,
     install: query.has("none") ? null : { root: "G:\\GAMMA", gameDir: "G:\\Anomaly", version: "920", gamma, xrrazom },
     app: "0.5.0", lines, undo: past.at(-1)?.label ?? null, redo: future.at(-1)?.label ?? null,
     busy: query.has("mo2") ? "mod_organizer" : null, running, exe: null, exes: ["bin/AnomalyDX11AVX.exe", "bin/AnomalyDX11.exe", "bin/AnomalyDX9.exe"], spacewar: true, recovered: null, repo, along, take,
@@ -97,6 +103,27 @@ export function mock(): Api {
   return {
     start: () => query.has("hang") ? new Promise(() => {}) : query.has("nostart") ? refuse("App gặp lỗi khi làm việc này.") : wait({ snapshot: snap(), recovered: query.has("recovered") ? "Cài Súng mới" : null, problem: null }, 200),
     chooseFolder: () => { query.delete("none"); lines = make(820); return wait(snap()); },
+    setupLook: () => wait(look, 200),
+    setupPlace: () => { look.problem = null; look.root = "E:\\Game\\GAMMA"; return wait(look); },
+    setupAnomaly: (from, path) => {
+      if (path === "bad") return refuse("Thư mục này không có Anomaly. Chọn thư mục có file AnomalyLauncher.exe.");
+      look.game = from === "net" ? "wanted" : from === "file" ? "archive" : "here";
+      look.archive = from === "file" ? "C:\\Users\\An\\Downloads\\Anomaly-1.5.3-Full.2.7z" : null;
+      return wait(look);
+    },
+    setupPage: () => refuse("Không mở được trình duyệt."),
+    setupRun: async () => {
+      look.begun = true;
+      await play("Tải công cụ", [["command", "curl -L https://github.com/ModOrganizer2/modorganizer/releases/download/v2.5.2/Mod.Organizer-2.5.2.7z"]], 6);
+      look.tools = true;
+      if (query.has("dirty")) throw { message: "Anomaly ở D:\\STALKER\\Anomaly có 214 file mod riêng, trộn với GAMMA sẽ lỗi. App chưa đụng gì vào đó. Ở hàng Anomaly, bấm Tải bản sạch.", detail: "gamedata/scripts/mine.script" };
+      await play("Tải Anomaly 1.5.3", [["command", "mở https://www.moddb.com/downloads/start/277404"]]);
+      look.game = "here"; look.mods = [0, 483];
+      await play("Tải mod", [["command", "mở https://www.moddb.com/addons/start/222467"], ["output", "2- Dark Signal Weather Audio - Shrike (2/483)"], ["command", "7z x Dark_Signal.zip"], ["good", "Đã cài xong."]]);
+      query.delete("none");
+      lines = make(820);
+      return { snapshot: snap(), left: query.has("left") ? [{ name: "290- Better Snow - Jack_Harris", why: "Trang mod báo không còn file." }] : [], windows: query.has("left") ? ["direct_x"] : [] };
+    },
     chooseArchives: () => wait([`${query.get("pack") ?? "simple"}`]),
     refresh: () => wait(snap()),
     setOn: (names, on) => change(on ? "Bật mod" : "Tắt mod", (l) => l.map((x) => (names.includes(x.name) && x.kind === "mod" ? { ...x, on } : x))),

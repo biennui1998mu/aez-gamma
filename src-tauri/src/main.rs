@@ -3,6 +3,7 @@
 mod helper;
 mod jobs;
 mod moddb;
+mod setup;
 
 use aez_core::extras::Extras;
 use aez_core::files::{Conflicts, ModConflicts};
@@ -12,6 +13,7 @@ use aez_core::package::{self, Package, Part, Plan};
 use aez_core::store::{check_name, Finding, Line};
 use aez_core::sync::{DEFAULT_REPO, RAZOM_LABEL};
 use aez_core::razom::Shop;
+use aez_core::setup::Order;
 use aez_core::upgrade::UPGRADE_LABEL;
 use aez_core::{gamma, launch, Error, Instance, Result, Store};
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,8 @@ struct Settings {
     take: Option<Extras>,
     /// Whose list was taken last and how old that list was, to tell when there is a newer one.
     followed: Option<Followed>,
+    /// An installation from nothing that was chosen, and maybe begun.
+    setup: Option<Order>,
     /// Where the download list of G.A.M.M.A. comes from. Only tests set this.
     list: Option<String>,
 }
@@ -102,6 +106,8 @@ struct Snapshot {
     /// The version of this app.
     app: &'static str,
     install: Option<Install>,
+    /// An installation from nothing was begun and is not finished.
+    unfinished: bool,
     lines: Vec<Line>,
     undo: Option<String>,
     redo: Option<String>,
@@ -143,6 +149,7 @@ fn snapshot(inner: &Inner) -> Snapshot {
         app: VERSION,
         install: inst.map(|i| Install { root: i.root.clone(), game_dir: i.game_dir.clone(), version: i.gamma_version(), gamma: inner.gamma.clone(),
             xrrazom: Shop::open(i).known(&i.game_dir).map(|r| r.version().to_string()) }),
+        unfinished: inner.store.is_none() && inner.settings.setup.as_ref().is_some_and(|o| o.begun || aez_core::setup::is_unfinished(&o.root)),
         lines: inner.store.as_ref().map(Store::lines).unwrap_or_default(),
         undo: inner.store.as_ref().and_then(|s| s.undo_label().map(str::to_string)),
         redo: inner.store.as_ref().and_then(|s| s.redo_label().map(str::to_string)),
@@ -228,11 +235,17 @@ async fn start(app: AppHandle) -> Result<Start> {
         if inner.store.is_none() {
             let saved = settings_file(app).and_then(|f| std::fs::read(f).ok());
             inner.settings = saved.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            let folder = inner.settings.root.clone().or_else(|| match &likely_folders()[..] {
+            // Finished, but closed before that was written down.
+            let made = inner.settings.setup.as_ref().filter(|o| o.begun && !aez_core::setup::is_unfinished(&o.root) && Instance::open(&o.root).is_ok()).map(|o| o.root.clone());
+            let folder = inner.settings.root.clone().or(made).or_else(|| match &likely_folders()[..] {
                 [only] => Some(only.clone()),
                 _ => None,
             });
-            if let Some(folder) = folder {
+            // Half an installation is no broken one: the first screen offers to go on with it.
+            let half = inner.settings.root.is_none() && folder.as_ref().is_some_and(|f| aez_core::setup::is_unfinished(f));
+            if let Some(folder) = folder.as_ref().filter(|_| half) {
+                inner.settings.setup.get_or_insert_with(|| aez_core::setup::order_for(folder));
+            } else if let Some(folder) = folder {
                 match open_store(&mut inner, &folder) {
                     Ok(label) => {
                         recovered = label;
@@ -255,6 +268,9 @@ async fn choose_folder(app: AppHandle) -> Result<Option<Snapshot>> {
         let Some(folder) = app.dialog().file().set_title("Chọn thư mục GAMMA").blocking_pick_folder() else { return Ok(None) };
         let folder = folder.into_path().map_err(|e| Error::with("Không mở được thư mục này.", e))?;
         let mut inner = state.lock();
+        if setup::take_unfinished(app, &mut inner, &folder)? {
+            return Ok(Some(snapshot(&inner)));
+        }
         open_store(&mut inner, &folder)?;
         inner.settings.root = inner.store.as_ref().map(|s| s.inst.root.clone());
         save_settings(app, &inner.settings)?;
@@ -643,7 +659,7 @@ fn main() {
             play, set_play_options, show_folder, old_copies, delete_old_copies,
             jobs::stop_job, jobs::set_repo, jobs::open_repo, jobs::scene, jobs::sync_people, jobs::sign_in, jobs::sync_push,
             jobs::sync_plan, jobs::sync_take, jobs::updates_check, jobs::updates_plan, jobs::updates_run, jobs::app_check, jobs::app_update,
-            jobs::open_launcher_page
+            jobs::open_launcher_page, setup::setup_look, setup::setup_place, setup::setup_anomaly, setup::setup_page, setup::setup_run
         ])
         .on_window_event(|window, event| {
             // The download window is part of the app and goes with it.

@@ -74,6 +74,10 @@ fn parse_listing(text: &str) -> Result<Vec<Item>> {
 }
 
 impl SevenZip {
+    /// A copy that is not installed yet.
+    pub(crate) fn at(program: &Path) -> Self {
+        Self(program.to_path_buf())
+    }
     /// The copy that comes with the G.A.M.M.A. installer, else the one installed in Windows.
     pub fn find(inst: &Instance) -> Result<Self> {
         let mut places = vec![inst.installer_dir().join("resources/7zip/7z.exe")];

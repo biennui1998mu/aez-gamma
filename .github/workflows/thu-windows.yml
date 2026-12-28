@@ -1,0 +1,20 @@
+# Chạy tay, hoặc push lên nhánh thu/...: cài thử Visual C++ và DirectX đúng như app làm, trên máy Windows dùng một lần.
+name: Thử phần của Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ["thu/**"]
+permissions:
+  contents: read
+jobs:
+  thu:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-gnu
+      CC: gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: cargo test -p aez-core --test windows -- --ignored --nocapture

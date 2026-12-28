@@ -13,6 +13,8 @@ export interface Snapshot {
   app: string;
   /** `xrrazom`: as far as it is known without asking the author's page. */
   install: { root: string; gameDir: string; version: string | null; gamma: string; xrrazom: string | null } | null;
+  /** An installation from nothing was begun and is not finished. */
+  unfinished: boolean;
   /** Lowest priority first; a mod further down wins. */
   lines: Line[];
   undo: string | null;
@@ -29,6 +31,33 @@ export interface Snapshot {
   take: Extras | null;
   /** A change that was cut off and has just been put back. */
   recovered: string | null;
+}
+
+export type WindowsPart = "visual_c" | "direct_x";
+/** The makers' own pages. */
+export type Page = "anomaly" | "gamma" | "organizer" | WindowsPart;
+
+/** How far an installation from nothing is, by what lies on the disk. */
+export interface SetupLook {
+  root: string;
+  gameDir: string;
+  archive: string | null;
+  begun: boolean;
+  /** Missing parts of Windows. */
+  windows: WindowsPart[];
+  tools: boolean;
+  game: "here" | "archive" | "wanted";
+  /** In place, and how many it will be. Null before the first start. */
+  mods: [number, number] | null;
+  free: number | null;
+  need: number;
+  /** Why it cannot be put there. */
+  problem: Problem | null;
+}
+export interface Ready {
+  snapshot: Snapshot;
+  left: Left[];
+  windows: WindowsPart[];
 }
 
 export interface Extras {

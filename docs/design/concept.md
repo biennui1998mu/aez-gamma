@@ -28,6 +28,8 @@ Chơi                                       Mod, Đồng bộ, Nhật ký
 - **PDA:** một tấm có hai góc vát (trên phải, dưới trái), cách mép cửa sổ 24 px nên vẫn thấy Zone xung quanh. Đáy PDA là **thanh máy** cao 76: trạng thái, dải mod (màn Mod), nút của màn đó, luôn cùng một chỗ.
 - **Màn Đồng bộ:** list của từng người, mỗi người một hàng có dải mod của họ. Dòng đầu ghi đang đẩy kèm gì, có nút phụ "Đổi".
 - **Màn Nhật ký:** chữ chạy của git, curl, 7-Zip, đúng như chúng in ra.
+- **Màn đầu khi chưa có GAMMA:** vẫn là màn Chơi, câu trạng thái "Chưa có GAMMA", nút chính "Cài từ đầu", nút phụ "Đã có GAMMA". Đang cài dở thì "Đang cài dở" với nút chính "Cài tiếp". Hàng thẻ lúc này chỉ có hai: Bắt đầu, Cài từ đầu.
+- **Màn Cài đặt từ đầu:** PDA, bên trái là các bước, bên phải là nhật ký (chỉ hiện khi đang chạy; trước đó bên phải là lời hướng dẫn). Thanh máy ở đáy: câu trạng thái và nút "Cài". Mỗi bước một hàng (mẫu Bước cài). Người đã có thứ gì thì đổi ngay ở hàng đó, không có trang phụ.
 - Việc dài bắt đầu thì app tự chuyển sang Nhật ký. Chuyển đi chỗ khác được; khi đó phần trăm hiện ngay trên thẻ Nhật ký.
 - **Kéo file vào:** PDA lùi đi, dị thường dời ra giữa và mạnh lên, hiện "Thả ra để cài". Ở màn nào cũng vậy.
 - Cửa sổ 1120 × 740, nhỏ nhất 820 × 460, tự thu lại cho vừa màn hình (laptop 1366 × 768 phóng 150% chỉ còn khoảng 911 × 470). Hẹp hơn 1000 px thì lề PDA còn 12 và bảng chi tiết đè lên danh sách.
@@ -104,6 +106,7 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 | Hàng | chữ trái, số đếm phải, cắt bằng … |
 | Chờ | vạch `amber` dưới hộp thoại đầy dần theo phần trăm thật; không biết phần trăm thì chỉ ghi chữ |
 | Việc dài | vạch 3 px trên thanh máy (ở màn Chơi: trên dải mod) đầy dần bằng `amber`, theo số thật; chưa biết tổng thì không vẽ |
+| Bước cài | hàng cao tối thiểu 72: ô vuông 16 bên trái (đúng mẫu Bật/tắt: xong thì đầy `bone` có dấu tích, đang làm thì viền `amber`, chưa làm thì viền `seam`), tên 14/600, dòng chữ phụ nói đang có gì hoặc sẽ tải bao nhiêu, bên phải là nút phụ hoặc link "Trang tải". Không đánh số: dấu tích đã nói thứ tự. Hàng đang chạy có dòng phụ đổi theo việc thật |
 | Hàng của người chơi | cao 80: tên 14/600, dòng chữ phụ 12, dải mod cao 24, nút phụ "Lấy list" bên phải |
 | Nhật ký | chữ Cascadia Mono 12 (đây là chữ của chương trình, cần thẳng cột), nền `soot`. Lệnh màu `bone`, lời chương trình `ash`, xong `moss`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
 | Có bản mới | góc dưới phải màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi. GAMMA và xrRazom chỉ có nút, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |

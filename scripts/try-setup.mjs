@@ -58,7 +58,8 @@ async function look(ms = 60_000) {
   const run = async (code) => (await send("Runtime.evaluate", { expression: code, returnByValue: true, awaitPromise: true })).result.value;
   const until = async (code) => { for (; !(await run(`!!(${code})`)); await wait(200)) if (Date.now() > end) throw new Error(`Không thấy: ${code}\n${await run("document.body.innerText")}`); };
   const shot = async (name) => writeFileSync(`anh/${name}.png`, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-  await until("document.querySelector('.hero h1')?.textContent.includes('Chọn thư mục GAMMA')");
+  // Versions before 0.6.0 said "Chọn thư mục GAMMA để bắt đầu".
+  await until("document.querySelector('.hero h1')?.textContent.includes('GAMMA')");
   // On a small screen the button must not end up below the edge.
   const low = await run("(() => { const b = document.querySelector('.hero .main').getBoundingClientRect(); return b.bottom + screenY + (outerHeight - innerHeight) - screen.availHeight; })()");
   if (low > 0) throw new Error(`Nút chính nằm dưới mép màn hình ${low} px.`);
@@ -93,5 +94,11 @@ if (to) {
   app = await look();
   same(app.version, version, "Cài đè như lúc cập nhật, tự mở lại bản");
 }
+// A PC with nothing on it: the app has to say what is missing and where it would put it. Nothing is started.
+await app.run("[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.startsWith('Cài từ đầu')).click()");
+await app.until("document.querySelectorAll('.step').length === 5");
+console.log(await app.run("document.querySelector('.steps').innerText"));
+await wait(1000);
+await app.shot("cai-tu-dau");
 await end();
 process.exit(0);

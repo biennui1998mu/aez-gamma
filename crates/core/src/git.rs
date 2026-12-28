@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
 pub struct Git {
@@ -20,17 +21,45 @@ fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
+/// Whether this Git can say which files are missing without fetching them one by one.
+fn is_recent(program: &Path) -> bool {
+    // By size too: the bundled one may be replaced while the app runs.
+    static KNOWN: Mutex<Vec<(PathBuf, u64, bool)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let size = fs::metadata(program).map_or(0, |m| m.len());
+    if let Some((.., answer)) = known.iter().find(|(p, s, _)| p == program && *s == size) {
+        return *answer;
+    }
+    let out = quiet(Command::new(program).arg("--version")).stdin(Stdio::null()).output();
+    let answer = out.is_ok_and(|o| version_of(&String::from_utf8_lossy(&o.stdout)) >= OLDEST);
+    known.push((program.to_path_buf(), size, answer));
+    answer
+}
+
+/// The first to know GIT_NO_LAZY_FETCH.
+const OLDEST: (u32, u32) = (2, 45);
+
+fn version_of(text: &str) -> (u32, u32) {
+    let mut parts = text.trim().strip_prefix("git version ").unwrap_or_default().split('.').map(|p| p.parse().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+}
+
 impl Git {
     pub fn find(inst: &Instance) -> Result<Self> {
         let usual = std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Git/cmd/git.exe")).filter(|p| p.is_file());
-        if let Some(program) = on_path("git.exe").or(usual) {
-            return Ok(Self { program, bundled: false });
-        }
-        let program = inst.installer_dir().join("resources/cmd/git.exe");
-        if program.is_file() {
-            return Ok(Self { program, bundled: true });
+        let own = inst.installer_dir().join("resources/cmd/git.exe");
+        let all: Vec<Self> = on_path("git.exe").into_iter().chain(usual).map(|program| Self { program, bundled: false })
+            .chain(own.is_file().then_some(Self { program: own, bundled: true })).collect();
+        // An older one still does for an installation whose clones are whole.
+        if let Some(git) = all.iter().find(|g| g.is_recent()).or(all.first()) {
+            return Ok(git.clone());
         }
         Err(Error::new("Không thấy Git. Hãy mở GAMMA Launcher một lần để nó tải Git về, hoặc cài Git for Windows."))
+    }
+
+    /// An installation from nothing needs this.
+    pub fn is_recent(&self) -> bool {
+        is_recent(&self.program)
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -143,6 +172,102 @@ impl Repo {
     /// Opens a clone another program keeps, which is only read and fetched into.
     pub fn of_others(git: Git, dir: &Path) -> Self {
         Self { git, dir: dir.to_path_buf(), address: "origin".into() }
+    }
+
+    /// Begins a clone in `dir` that knows every name and fetches the files later, a few at a time.
+    /// One that is there already stays as it is.
+    pub fn start(git: Git, dir: &Path, address: &str) -> Result<Self> {
+        let repo = Self::of_others(git, dir);
+        // Left by a Git that was cut off. Nobody else works in here while this app installs.
+        for lock in ["shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "refs/aez/new.lock", "refs/heads/main.lock"] {
+            let _ = fs::remove_file(dir.join(".git").join(lock));
+        }
+        // Written last, so a start that was cut off begins again.
+        if repo.is_started() {
+            return Ok(repo);
+        }
+        let _ = fs::remove_dir_all(dir.join(".git"));
+        fs::create_dir_all(dir).explain("Không tạo được thư mục cho kho của GAMMA.")?;
+        repo.ask(&["init", "-q", "-b", "main"])?;
+        for (name, value) in [
+            ("core.repositoryformatversion", "1"), ("extensions.partialclone", "origin"), ("remote.origin.promisor", "true"),
+            ("remote.origin.partialclonefilter", "blob:none"), ("remote.origin.url", address),
+        ] {
+            repo.ask(&["config", name, value])?;
+        }
+        Ok(repo)
+    }
+
+    fn is_started(&self) -> bool {
+        self.dir.join(".git").is_dir() && self.ask(&["config", "--local", "--get", "remote.origin.url"]).is_ok()
+    }
+
+    /// The newest `main` under a name of this app's own, without its past where nothing is here yet.
+    pub fn fetch_newest(&self, name: &str, shown: &str, job: &Job) -> Result<String> {
+        let spec = format!("+{MAIN}:{name}");
+        let head = || self.ask(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
+        if head().is_ok() {
+            self.fetch_into(&spec, shown, job)?;
+        } else {
+            let args = ["fetch", "--progress", "--no-tags", "--depth=1", "--no-write-fetch-head", "--filter=blob:none", "origin", &spec];
+            let out = job.run(&mut self.command(&args), Some(&format!("git fetch --depth=1 origin main  # {shown}")), None)?;
+            if !out.ok {
+                return Err(self.fetch_failed(&out));
+            }
+            self.ask(&["update-ref", MAIN, name])?;
+        }
+        Ok(self.ask(&["rev-parse", name])?.trim().to_string())
+    }
+
+    /// Which of these files are not here yet.
+    fn missing(&self, wanted: &[String], job: &Job) -> Result<Vec<String>> {
+        let mut command = self.command(&["cat-file", "--batch-check"]);
+        command.env("GIT_NO_LAZY_FETCH", "1");
+        let mut feed = |to: &mut dyn Write| to.write_all((wanted.join("\n") + "\n").as_bytes()).explain("Git dừng giữa chừng.");
+        let out = job.run(&mut command, None, Some(&mut feed))?;
+        if !out.ok {
+            return Err(Error::with("Git báo lỗi.", out.said));
+        }
+        Ok(out.text().lines().filter_map(|l| l.strip_suffix(" missing")).map(str::to_string).collect())
+    }
+
+    /// Fetches the files of a commit that are not here yet, a part at a time: what has arrived stays
+    /// when this is stopped. A clone that was made whole has them all.
+    pub fn bring(&self, title: &str, wanted: &[String], job: &Job) -> Result<()> {
+        const PART: usize = 250;
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let missing = self.missing(wanted, job)?;
+        let have = wanted.len() - missing.len();
+        for (i, part) in missing.chunks(PART).enumerate() {
+            job.step(title, (have + i * PART) as u64, wanted.len() as u64);
+            let shown = format!("git fetch origin ({} file, phần {}/{})", part.len(), i + 1, missing.len().div_ceil(PART));
+            self.patiently(job, || self.fetch_blobs(part, None, job, Some(&shown)))?;
+        }
+        // Halves of parts that were cut off only take room.
+        for entry in fs::read_dir(self.dir.join(".git/objects/pack")).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("tmp_") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        Ok(())
+    }
+
+    /// A network that drops for a moment is no reason to give up.
+    fn patiently(&self, job: &Job, step: impl Fn() -> Result<()>) -> Result<()> {
+        let mut attempt = 0;
+        loop {
+            match step() {
+                Err(e) if attempt < 2 => {
+                    job.check()?;
+                    job.log(Tone::Bad, format!("{} Thử lại.", e.message));
+                    std::thread::sleep(std::time::Duration::from_secs(3 << attempt));
+                    attempt += 1;
+                }
+                other => return other,
+            }
+        }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -336,24 +461,7 @@ impl Repo {
             let _ = fs::remove_dir_all(&objects);
             fs::create_dir_all(&objects).explain("Không tạo được thư mục tạm.")?;
             let shown = format!("git fetch origin ({} file, phần {}/{count})", shas.len(), i + 1);
-            let mut last = None;
-            for attempt in 0..3 {
-                match self.fetch_blobs(&shas, Some(&objects), job, Some(&shown)) {
-                    Ok(()) => {
-                        last = None;
-                        break;
-                    }
-                    Err(e) => {
-                        job.check()?;
-                        job.log(Tone::Bad, format!("{} Thử lại.", e.message));
-                        last = Some(e);
-                        std::thread::sleep(std::time::Duration::from_secs(3 << attempt));
-                    }
-                }
-            }
-            if let Some(e) = last {
-                return Err(e);
-            }
+            self.patiently(job, || self.fetch_blobs(&shas, Some(&objects), job, Some(&shown)))?;
             self.write_from(&shas, Some(&objects), dir, job)?;
             let _ = fs::remove_dir_all(&objects);
             done += size;

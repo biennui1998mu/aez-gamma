@@ -45,6 +45,31 @@ pub fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
+/// While this lives the PC does not fall asleep over the work. The screen may still go dark.
+/// Windows remembers the wish for the thread that made it, so it ends on the same one.
+pub struct Awake(std::marker::PhantomData<*const ()>);
+
+impl Awake {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self::wish(true);
+        Self(std::marker::PhantomData)
+    }
+    fn wish(_on: bool) {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+            // SAFETY: takes flags only.
+            unsafe { SetThreadExecutionState(if _on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+        }
+    }
+}
+impl Drop for Awake {
+    fn drop(&mut self) {
+        Self::wish(false);
+    }
+}
+
 pub struct Output {
     pub ok: bool,
     pub code: Option<i32>,

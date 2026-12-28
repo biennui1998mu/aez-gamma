@@ -7,38 +7,29 @@ App Windows để chơi STALKER Anomaly + G.A.M.M.A. cùng nhóm bạn, thay cho
 **[Tải Anh-Em-Zone-Setup.exe](https://github.com/biennui1998mu/aez-gamma/releases/latest/download/Anh-Em-Zone-Setup.exe)** (khoảng 2,5 MB, Windows 10 hoặc 11)
 
 1. Chạy file vừa tải. Windows hiện "Windows protected your PC" thì bấm **More info**, rồi **Run anyway**: bộ cài chưa mua chứng chỉ của Microsoft nên máy nào cũng hỏi lần đầu.
-2. Mở app, bấm **Chọn thư mục** và chỉ tới thư mục GAMMA (chỗ có file `ModOrganizer.exe`).
-3. Mở **Đồng bộ**, bấm **Lấy list** ở người bạn muốn chơi cùng, rồi quay lại bấm **Chơi**.
+2. Mở app:
+   - **Đã có GAMMA:** app tự tìm ở các chỗ quen thuộc. Không thấy thì bấm **Đã có GAMMA** và chỉ tới thư mục GAMMA (chỗ có file `ModOrganizer.exe`). Chơi được ngay, app không đổi gì trong đó.
+   - **Chưa có gì:** bấm **Cài từ đầu**, rồi **Cài**. App tải và cài hết: Anomaly, GAMMA, Mod Organizer và các thư viện của Windows.
+3. Mở **Đồng bộ**, bấm **Lấy list** ở người bạn muốn chơi cùng, mở Steam, rồi quay lại bấm **Chơi**.
 
-Máy cần cài sẵn Anomaly và G.A.M.M.A.; chưa có thì làm theo mục dưới trước. Không cần tài khoản GitHub: chỉ người đẩy list mới cần.
+Không cần tài khoản GitHub: chỉ người đẩy list mới cần. Có bản mới thì app tự bật thông báo, bấm **Cập nhật** là xong.
 
-Có bản mới thì app tự bật thông báo, bấm **Cập nhật** là xong.
+## Cài từ đầu
 
-## Máy chưa có gì thì bắt đầu từ đây
+Game miễn phí, không cần mua STALKER.
 
-Game miễn phí, không cần mua STALKER. Làm đúng thứ tự, theo [hướng dẫn chính thức của G.A.M.M.A.](https://github.com/Grokitach/Stalker_GAMMA/wiki/Installing-GAMMA) (trang đó đổi thì tin trang đó).
+- Ổ cứng trong máy cần trống 150 GB. Tải khoảng 46 GB, nên mất vài giờ.
+- Gần hết mod nằm ở ModDB. App mở một cửa sổ ModDB và tự tải từng file; trang hỏi có phải người không thì bạn tích vào. Nhà mạng chặn ModDB thì bật VPN trước.
+- Dừng, tắt app hay mất điện đều được: mở lại, bấm **Cài tiếp**.
+- Đã tải sẵn `Anomaly-1.5.3-Full.2.7z`, hoặc đã có thư mục Anomaly sạch: chỉ cho app ở hàng Anomaly, hay kéo vào cửa sổ.
+- Mới giải nén `GAMMA RC3.7z` mà chưa cài mod: bấm **Đã có GAMMA**, chỉ tới thư mục đó, app cài nốt.
+- Phần mềm diệt virus làm chậm hoặc xóa nhầm file thì tự thêm thư mục cài vào phần loại trừ. App không tự làm việc này.
 
-**Chuẩn bị**
-
-- Ổ cứng trong máy còn trống ít nhất 150 GB, tốt nhất 200 GB. Không dùng ổ USB.
-- Tạo hai thư mục cạnh nhau trên cùng một ổ, ví dụ `D:\STALKER\Anomaly` và `D:\STALKER\GAMMA`. Không đặt trong Desktop, Documents, OneDrive hay Program Files.
-- Thêm hai thư mục đó vào phần loại trừ của phần mềm diệt virus.
-- Cài [7-Zip](https://7-zip.org), [.NET Framework 3.5](https://www.microsoft.com/en-us/download/details.aspx?id=21), [DirectX](https://www.microsoft.com/en-US/download/details.aspx?id=35) và [Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe).
-
-**Cài game**
-
-1. Tải [Anomaly 1.5.3](https://www.moddb.com/mods/stalker-anomaly/downloads/stalker-anomaly-153) (9 GB), giải nén bằng 7-Zip vào thư mục `Anomaly`. Chạy `AnomalyLauncher.exe`, bấm **Play** tới màn hình chính rồi thoát.
-2. Tải `GAMMA RC3.7z` (11 GB) ở một trong các link của hướng dẫn chính thức, giải nén vào thư mục `GAMMA`.
-3. Mở `GAMMA\.Grok's Modpack Installer\G.A.M.M.A. Launcher.exe`, bấm **First Install Initialization** (chỉ một lần). Mod Organizer hỏi thì chọn thư mục `Anomaly`, rồi đóng nó lại.
-4. Bấm **Install / Update GAMMA** và chờ tới khi hiện "Installation finished". Bước này lâu nhất. Tải từ ModDB hay bị chặn thì bật VPN rồi bấm lại.
-
-**Chơi cùng nhóm**
-
-5. Cài Anh Em Zone Launcher ở trên, chọn thư mục `GAMMA`, vào **Đồng bộ**, bấm **Lấy list**. Mod tự thêm, xrRazom và cài đặt MCM đi kèm list nếu người đẩy có gửi.
-6. Mở Steam, rồi bấm **Chơi** trong app. Từ đây không cần mở Mod Organizer hay GAMMA Launcher nữa.
+Muốn tự cài bằng tay thì theo [hướng dẫn chính thức của G.A.M.M.A.](https://github.com/Grokitach/Stalker_GAMMA/wiki/Installing-GAMMA), xong chỉ thư mục `GAMMA` cho app.
 
 ## App làm gì
 
+- **Cài từ đầu:** tải mọi thứ từ trang của chính tác giả, kiểm mã từng file rồi mới dùng.
 - **Chơi:** một nút, nạp mod bằng [usvfs](https://github.com/ModOrganizer2/usvfs), giữ nguyên thư mục của Mod Organizer 2.
 - **Mod:** kéo file zip, 7z, rar vào là cài (có FOMOD), kéo để sắp thứ tự, mọi thay đổi đều hoàn tác được.
 - **Đồng bộ:** đẩy và lấy list mod, file mod tự thêm, cài đặt MCM và save qua một repo GitHub chung.

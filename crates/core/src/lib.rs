@@ -18,6 +18,7 @@ pub mod modlist;
 pub mod package;
 pub mod procs;
 pub mod razom;
+pub mod setup;
 pub mod store;
 pub mod sync;
 pub mod upgrade;

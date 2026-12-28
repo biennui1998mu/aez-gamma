@@ -4,25 +4,14 @@ use aez_core::gamma::{self, Left, Preview, Row};
 use aez_core::job::{Event, Job};
 use aez_core::sync::Lines;
 use aez_core::{Instance, Store};
+mod common;
+use common::{git, put, serve, seven_zip};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
-fn put(path: PathBuf, bytes: impl AsRef<[u8]>) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, bytes).unwrap();
-}
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=true"]).args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "{args:?} {}", String::from_utf8_lossy(&out.stderr));
-}
-fn seven_zip() -> PathBuf {
-    [r"G:\GAMMA\.Grok's Modpack Installer\resources\7zip\7z.exe", r"C:\Program Files\7-Zip\7z.exe"]
-        .iter().map(PathBuf::from).find(|p| p.exists()).expect("these tests need 7-Zip")
-}
 /// Everything below a folder, by path, without this app's own folder.
 fn all(dir: &Path) -> HashMap<String, Vec<u8>> {
     walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file())
@@ -103,25 +92,6 @@ impl World {
     fn list(&self) -> Vec<String> {
         self.store.lines().iter().map(|l| format!("{}{}", if l.on { '+' } else { '-' }, l.name)).collect()
     }
-}
-
-/// Serves the archives over HTTP, the way GitHub does for the mods that live there.
-fn serve(dir: PathBuf) -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut buffer = [0u8; 4096];
-            let count = stream.read(&mut buffer).unwrap_or(0);
-            let text = String::from_utf8_lossy(&buffer[..count]).into_owned();
-            let name = text.split(' ').nth(1).unwrap_or("/").rsplit('/').next().unwrap().to_string();
-            let _ = match fs::read(dir.join(name)) {
-                Ok(bytes) => write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).and_then(|()| stream.write_all(&bytes)),
-                Err(_) => write!(stream, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
-            };
-        }
-    });
-    port
 }
 
 fn moddb(id: u32, dirs: &str, title: &str, md5: &str) -> String {

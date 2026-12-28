@@ -40,7 +40,7 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 | 0. Thử kỹ thuật | Trả lời bằng số: mở game bằng `usvfs` từ Rust; tải ModDB trong WebView2 của Tauri tới đúng thư mục; danh sách 900 dòng kéo mượt |
 | 1. Dùng trên máy anh Sơn | Nhận bản cài có sẵn, nút Chơi, danh sách mod, kéo thả cài mod + FOMOD, sắp xếp, hoàn tác, kiểm mod thiếu/rỗng |
 | 2. Cập nhật GAMMA | Tính thay đổi, tải, kiểm, thay an toàn, gộp danh sách, sửa mod thiếu |
-| 3. Máy bạn | Đồng bộ qua GitHub (xong), bộ cài `.exe` (xong), cài GAMMA từ đầu (chưa) |
+| 3. Máy bạn | Đồng bộ qua GitHub (xong), bộ cài `.exe` (xong), cài GAMMA từ đầu (xem mục 0.6.0) |
 | 4. Co-op | So config hai máy, chỉ bên cần sửa; tự cập nhật app |
 
 ## Cập nhật mọi thứ từ một chỗ (28/12/2026, bản 0.4.0)
@@ -105,6 +105,73 @@ Yêu cầu: "phát hành mà mọi người chỉ cần tải về cái là dùn
 GAMMA và xrRazom có bản mới thì vẫn chỉ là nút ở màn Chơi: tải lâu, và xrRazom cả nhóm phải lên cùng lúc.
 
 **Hai người phát triển:** số bản chỉ ghi một chỗ, `Cargo.toml`. Tăng số, thêm mục cùng số vào `CHANGELOG.md`, push `main`: GitHub Actions chạy kiểm, đóng gói, cài thử trên máy Windows sạch, ký, cho **bộ cài thật của bản trước** tự nâng lên bản này, đạt mới phát hành. Push mà không tăng số thì chỉ kiểm. Khóa ký nằm ở secret `AEZ_APP_KEY` của repo; chưa có secret thì máy đó dừng trước bước ký và nói ra.
+
+## Cài từ đầu ngay trong app (28/12/2026, bản 0.6.0)
+
+Yêu cầu: "Thêm hướng dẫn, link down, setup folder trong aez luôn được không, kiểu tải app, đã down thì trỏ folder, chưa down thì ấn 1 nút là down được về. Tôi muốn nó vừa hoàn thiện cho người mới vào vẫn cài full được 1 cách dễ dàng và hoàn thiện cho cả người đã cài đã chơi rồi vẫn cài app dùng được luôn".
+
+**Hai lối vào ở màn đầu:** "Cài từ đầu" và "Đã có GAMMA". Máy đã có GAMMA ở chỗ quen thuộc thì app tự nhận, không hỏi gì (như trước).
+
+**Không dùng gói `GAMMA RC3.7z`** (12 GB, chỉ có ở Mediafire, Mega, Gofile). Trong gói đó chỉ có Mod Organizer, ba kho GitHub của GAMMA và công cụ. App lấy từng thứ ở đúng chỗ gốc, có mã kiểm:
+
+| Thứ | Nguồn | Tải | Kiểm bằng |
+|---|---|---|---|
+| 7-Zip 26.06, Git 2.56.1, Mod Organizer 2.5.2 | GitHub của tác giả | 0,3 GB | sha256 ghi sẵn trong app |
+| Visual C++, DirectX (chỉ khi Windows thiếu) | Microsoft | 0,1 GB | chữ ký số của Microsoft |
+| Anomaly 1.5.3 | ModDB, trang tải 277404 | 9,7 GB | sha256 do nhóm GAMMA công bố |
+| Ba kho của GAMMA | GitHub, tải từng phần 250 file | khoảng 5 GB | Git tự kiểm |
+| 422 file mod | ModDB (384), GitHub (38) | khoảng 31 GB | md5 trong danh sách của GAMMA |
+
+`ModOrganizer.exe`, `usvfs_x64.dll` trong bản trên GitHub giống từng byte với bản nằm trong RC3.
+
+**Chỗ trống cần: 150 GB** (Anomaly 18, mod 80, file tải 31, kho 6, công cụ 1, chỗ giải nén tạm 14). Tính phần đã có trong thư mục đích vào, nên cài tiếp không bị báo thiếu chỗ oan.
+
+**Các bước, làm lần lượt.** Mỗi bước tự nhìn đĩa để biết đã xong chưa, nên tắt máy ở bất kỳ đâu rồi bấm "Cài tiếp" đều chạy tiếp:
+
+| Bước | Coi là xong khi |
+|---|---|
+| Windows | có đủ `vcruntime140_1`, `msvcp140`, `concrt140`, `d3dx9_43`, `d3dx11_43` trong System32 |
+| Công cụ | có `7z.exe`, `ModOrganizer.exe`, và một Git dùng được |
+| Anomaly | có `AnomalyLauncher.exe`, `bin`, `db`, `fsgame.ltx`, và file đánh dấu giải nén dở không còn |
+| Kho GAMMA | không thiếu file nào trong commit đã chọn |
+| Mod | từng mod: thư mục có `meta.ini` (ghi sau cùng) và có file |
+| Lắp vào game | `modlist.txt` được ghi. Đây là dấu "đã cài xong", ghi sau hết mọi thứ |
+
+**Bản GAMMA được chốt ở lần bấm đầu** (commit của ba kho và danh sách tải), để cài hai ngày không thành nửa cũ nửa mới. Xong rồi thì phần kiểm bản mới thường ngày lo tiếp.
+
+**Tình huống:**
+
+| Tình huống | App làm gì |
+|---|---|
+| đã cài và đang chơi, app tìm thấy hoặc được trỏ tới | dùng luôn, không hỏi, không sửa file |
+| có hai bản GAMMA trên máy | màn đầu, bấm "Đã có GAMMA" để chọn |
+| trỏ vào GAMMA mới giải nén từ RC3, chưa cài mod | nhận ra là chưa cài xong, mời cài nốt vào đúng thư mục đó, dùng lại những gì đã có |
+| đã tải file `Anomaly-1.5.3-Full.2.7z` | chọn file (hoặc kéo vào); đúng sha256 thì dùng, không tải lại, không xóa file của người chơi |
+| đã giải nén Anomaly | chọn thư mục; so các file trong `db` với mã md5 đi kèm bản gốc (khoảng 20 giây) rồi mới dùng |
+| Anomaly đó có mod riêng trong `gamedata`, `db\mods`, hoặc file `db` khác bản gốc | dừng, nói rõ GAMMA cần bản sạch, mời tải bản sạch. Không đụng vào bản đó. Kiểm trước khi tải mod. Chính GAMMA cũng đặt 200 file vào `gamedata`, nên chỉ tính file không có trong danh sách của GAMMA |
+| Anomaly đó đang chơi riêng, chỉ khác exe và `user.ltx` | dùng được; file bị GAMMA thay cất vào `.aez\trash\goc`, save không đụng tới |
+| file Anomaly sai mã | nói file hỏng hoặc sai bản, không dùng |
+| thư mục đích nằm trong Users, Program Files, Windows, ổ USB, ổ mạng, có dấu tiếng Việt, hoặc dài quá 40 chữ | không nhận, nói lý do ngay ở màn chọn |
+| ổ còn 120 GB, thư mục đích chưa có gì | không cho bấm, nói thiếu 30 GB |
+| ổ còn 60 GB, trong thư mục đích đã có 95 GB cài dở | cho cài tiếp (60 + 95 ≥ 150) |
+| giữa chừng ổ còn dưới 5 GB | dừng, nói ổ sắp đầy |
+| từ chối cài Visual C++ hoặc DirectX, hoặc cài hụt | vẫn cài tiếp, cuối cùng nhắc và để nút thử lại |
+| ModDB bị chặn ngay từ đầu | dừng trước khi tải gì lớn, nói bật VPN |
+| ModDB hỏi có phải người không | hiện cửa sổ ModDB, người chơi tự tích; app không bấm hộ |
+| ba file ModDB liền nhau không tải được | dừng, nói ModDB ngừng trả lời, bấm "Cài tiếp" sau. Không ngồi chờ 15 phút cho từng file trong 384 file |
+| một file ModDB lẻ hỏng, hoặc sai mã | bỏ qua, ghi tên, cài tiếp; mod đó hiện là "đang trống" và nút "Tải lại mod trống" lo sau |
+| đóng cửa sổ ModDB | dừng, giữ những gì đã tải |
+| tắt app, mất điện khi đang giải nén một mod | mod đó làm lại từ đầu, mod đã xong thì giữ |
+| tắt app khi đang tải Anomaly từ ModDB | 9,7 GB đó tải lại từ đầu (ModDB không cho tải nối qua cửa sổ). Màn cài nói trước điều này |
+| máy sắp ngủ | app giữ máy thức trong lúc có việc dài |
+| có bản app mới khi đang cài | chờ cài xong mới bật popup (luật sẵn có) |
+| cài xong | sang Đồng bộ, mời lấy list của bạn. GAMMA gốc cũng chơi được ngay |
+
+**Thời gian** (47 GB tải, 384 trang ModDB khoảng 8 giây mỗi trang, giải nén chạy song song với tải): mạng 50 Mbps khoảng 3 giờ, 200 Mbps khoảng 1 giờ rưỡi. App nói "vài giờ", không hứa số.
+
+**Đường tự làm tay:** mỗi thứ phải tải có một link "Trang tải" bên cạnh, và một link tới hướng dẫn chính thức. File mod tự tải bằng tay thì bỏ vào `GAMMA\downloads`, đúng md5 thì app dùng.
+
+**Không làm:** tự thêm loại trừ cho phần mềm diệt virus (giảm bảo vệ của máy người khác); phát lại file của game hay mod từ chỗ khác.
 
 ## Còn lại
 

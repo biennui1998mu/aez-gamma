@@ -20,6 +20,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub mod fresh;
+
 pub const LIST_ADDRESS: &str = "https://stalker-gamma.com/api/client/v1/mods/list";
 const DEFINITION: &str = "Stalker_GAMMA";
 /// From the one that gives way to the one that wins.
@@ -45,6 +47,8 @@ pub struct Row {
     page: String,
     file: String,
     md5: String,
+    /// How many bytes come, where that is known beforehand.
+    pub size: Option<u64>,
 }
 
 fn lines(text: &str) -> impl Iterator<Item = &str> {
@@ -67,12 +71,19 @@ pub fn rows(text: &str) -> Vec<Row> {
         }
         Some(Row {
             number: i + 1, line: line.to_string(), url: cell(0), dirs, author: cell(2), title: cell(3), page: cell(4),
-            file: cell(5), md5: cell(6).to_lowercase(),
+            file: cell(5), md5: cell(6).to_lowercase(), size: None,
         })
     }).collect()
 }
 
 impl Row {
+    /// A download that is no line of the list, such as the game itself.
+    pub fn page(url: &str, title: &str, size: u64) -> Self {
+        Self {
+            number: 0, line: String::new(), url: url.into(), dirs: Vec::new(), author: String::new(), title: title.into(),
+            page: String::new(), file: String::new(), md5: String::new(), size: Some(size),
+        }
+    }
     pub fn folder(&self) -> String {
         format!("{}- {} {}", self.number, self.title, self.author).trim().to_string()
     }
@@ -128,6 +139,18 @@ impl Clones {
             all.repos.insert(name, repo);
         }
         Ok(all)
+    }
+
+    /// Makes sure the files themselves are on this PC.
+    fn bring<'b>(&self, title: &str, blobs: impl Iterator<Item = &'b Blob>, job: &Job) -> Result<()> {
+        let mut wanted: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+        for blob in blobs {
+            wanted.entry(blob.clone).or_default().insert(blob.sha.clone());
+        }
+        for (clone, shas) in wanted {
+            self.repos[clone].bring(title, &shas.into_iter().collect::<Vec<_>>(), job)?;
+        }
+        Ok(())
     }
 
     fn file(&self, commit: &str, path: &str) -> Result<String> {
@@ -438,7 +461,7 @@ fn is_settings_mod(name: &str) -> bool {
     key(name).starts_with("g.a.m.m.a. mcm values")
 }
 
-fn md5_of(path: &Path, job: &Job) -> Result<String> {
+pub(crate) fn md5_of(path: &Path, job: &Job) -> Result<String> {
     use std::io::Read;
     let mut file = fs::File::open(path).explain("Không đọc được file vừa tải.")?;
     let mut context = md5::Context::new();
@@ -646,6 +669,51 @@ pub fn plan(store: &Lines, inst: &Instance, broken: &[String], list_address: &st
     Ok(Plan { preview, parcels, renames, whole, over, steps, clear_shaders, old_list, new_list, old_rows, new_rows, list_text, state })
 }
 
+/// What this run has downloaded: many lines take another part of the same archive.
+#[derive(Default)]
+struct Fetched(HashSet<(String, PathBuf)>);
+
+impl Fetched {
+    /// The archive of one line, from `folder` or from the network. An error only for being stopped.
+    fn bring(&mut self, row: &Row, folder: &Path, browser: Browser, job: &Job) -> Result<Archive> {
+        job.check()?;
+        let to = folder.join(row.archive());
+        if self.0.contains(&(row.url.clone(), to.clone())) || (!row.md5.is_empty() && to.is_file() && md5_of(&to, job)? == row.md5) {
+            return Ok(Archive::Here(to));
+        }
+        let got = if row.from_moddb() {
+            let landed = folder.join(".aez");
+            let _ = fs::remove_dir_all(&landed);
+            fs::create_dir_all(&landed).explain("Không tạo được thư mục downloads.")?;
+            browser(row, &landed)
+        } else {
+            let landed = folder.join(format!("{}.new", row.archive()));
+            crate::web::download(&row.url, &landed, job).map(|()| landed)
+        };
+        match got {
+            Err(e) => {
+                job.check()?;
+                job.log(Tone::Bad, e.to_string());
+                Ok(Archive::Failed(e.message))
+            }
+            Ok(landed) if !row.md5.is_empty() && md5_of(&landed, job)? != row.md5 => {
+                let _ = fs::remove_file(&landed);
+                let why = "File trên mạng khác bản GAMMA ghi trong danh sách. Tác giả có thể vừa đổi file, hãy cập nhật lại sau vài giờ.";
+                job.log(Tone::Bad, format!("{}: {why}", row.title));
+                Ok(Archive::Failed(why.into()))
+            }
+            Ok(landed) => {
+                if to.exists() {
+                    fs::remove_file(&to).explain("Không thay được file tải cũ.")?;
+                }
+                crate::journal::rename_patiently(&landed, &to).explain("Không lưu được file vừa tải.")?;
+                self.0.insert((row.url.clone(), to.clone()));
+                Ok(Archive::Here(to))
+            }
+        }
+    }
+}
+
 /// Fetches one page's file in a browser window and gives back where it landed.
 pub type Browser<'b> = &'b dyn Fn(&Row, &Path) -> Result<PathBuf>;
 
@@ -666,52 +734,19 @@ impl Plan {
     pub fn fetch(&mut self, inst: &Instance, browser: Browser, job: &Job) -> Result<()> {
         let folder = downloads(inst);
         fs::create_dir_all(&folder).explain("Không tạo được thư mục downloads.")?;
+        // A clone this app began knows names without having the files.
+        let clones = Clones::open(inst)?;
+        let blobs = self.whole.values().chain(self.over.values()).flatten().chain(self.steps.iter().filter_map(|s| s.put.as_ref()));
+        clones.bring("Tải file của GAMMA", blobs, job)?;
         let total = self.parcels.len() as u64;
-        let mut fetched: HashSet<(String, PathBuf)> = HashSet::new();
+        let mut fetched = Fetched::default();
         for (i, parcel) in self.parcels.iter_mut().enumerate() {
             job.step("Tải mod của GAMMA", i as u64, total);
-            if matches!(parcel.archive, Archive::Here(_)) {
-                continue;
+            if !matches!(parcel.archive, Archive::Here(_)) {
+                let row = &parcel.row;
+                job.say(format!("{} ({}/{total})", row.folder(), i + 1));
+                parcel.archive = fetched.bring(row, &folder, browser, job)?;
             }
-            job.check()?;
-            let row = &parcel.row;
-            let to = folder.join(row.archive());
-            // Many lines take another part of the same archive.
-            if fetched.contains(&(row.url.clone(), to.clone())) || (!row.md5.is_empty() && to.is_file() && md5_of(&to, job)? == row.md5) {
-                parcel.archive = Archive::Here(to);
-                continue;
-            }
-            job.say(format!("{} ({}/{total})", row.folder(), i + 1));
-            let got = if row.from_moddb() {
-                let landed = folder.join(".aez");
-                let _ = fs::remove_dir_all(&landed);
-                fs::create_dir_all(&landed).explain("Không tạo được thư mục downloads.")?;
-                browser(row, &landed)
-            } else {
-                let landed = folder.join(format!("{}.new", row.archive()));
-                crate::web::download(&row.url, &landed, job).map(|()| landed)
-            };
-            parcel.archive = match got {
-                Err(e) => {
-                    job.check()?;
-                    job.log(Tone::Bad, e.to_string());
-                    Archive::Failed(e.message)
-                }
-                Ok(landed) if !row.md5.is_empty() && md5_of(&landed, job)? != row.md5 => {
-                    let _ = fs::remove_file(&landed);
-                    let why = "File trên mạng khác bản GAMMA ghi trong danh sách. Tác giả có thể vừa đổi file, hãy cập nhật lại sau vài giờ.";
-                    job.log(Tone::Bad, format!("{}: {why}", row.title));
-                    Archive::Failed(why.into())
-                }
-                Ok(landed) => {
-                    if to.exists() {
-                        fs::remove_file(&to).explain("Không thay được file tải cũ.")?;
-                    }
-                    crate::journal::rename_patiently(&landed, &to).explain("Không lưu được file vừa tải.")?;
-                    fetched.insert((row.url.clone(), to.clone()));
-                    Archive::Here(to)
-                }
-            };
         }
         let _ = fs::remove_dir_all(folder.join(".aez"));
         job.step("Tải mod của GAMMA", total, total);

@@ -2,6 +2,13 @@
 
 Mỗi bản một mục, tên mục đúng bằng số trong `Cargo.toml`. Các dòng gạch đầu dòng hiện trong popup của app, nên viết cho người chơi đọc.
 
+## 0.6.0
+
+- Máy chưa có gì cũng cài được ngay trong app: bấm một nút, app tải và cài cả Anomaly lẫn GAMMA
+- Đã tải sẵn Anomaly thì chỉ file hoặc thư mục cho app, không tải lại
+- Đang cài mà tắt máy thì mở lại bấm Cài tiếp
+- Máy không tự ngủ khi app đang tải hoặc đồng bộ
+
 ## 0.5.1
 
 - Sửa lỗi "Git báo lỗi" khi mở Đồng bộ trên một số máy

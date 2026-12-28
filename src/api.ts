@@ -1,13 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Conflicts, Extras, Finding, GameEvent, JobEvent, News, Offer, PackageView, People, Problem, Pushed, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
+import type { Conflicts, Extras, Finding, GameEvent, JobEvent, News, Offer, Page, PackageView, People, Problem, Pushed, Ready, SetupLook, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
 
 export type DropEvent = { kind: "over" } | { kind: "leave" } | { kind: "drop"; paths: string[] };
 
 export interface Api {
   start(): Promise<Start>;
   chooseFolder(): Promise<Snapshot | null>;
+  setupLook(): Promise<SetupLook>;
+  /** Null: the player closed the window for choosing. So too below. */
+  setupPlace(): Promise<SetupLook | null>;
+  setupAnomaly(from: "file" | "folder" | "net", path: string | null): Promise<SetupLook | null>;
+  setupPage(page: Page): Promise<void>;
+  setupRun(): Promise<Ready>;
   chooseArchives(): Promise<string[]>;
   refresh(): Promise<Snapshot>;
   setOn(names: string[], on: boolean): Promise<Snapshot>;
@@ -60,6 +66,11 @@ const later = (listening: Promise<() => void>) => () => void listening.then((sto
 const real: Api = {
   start: () => invoke("start"),
   chooseFolder: () => invoke("choose_folder"),
+  setupLook: () => invoke("setup_look"),
+  setupPlace: () => invoke("setup_place"),
+  setupAnomaly: (from, path) => invoke("setup_anomaly", { from, path }),
+  setupPage: (page) => invoke("setup_page", { page }),
+  setupRun: () => invoke("setup_run"),
   chooseArchives: () => invoke("choose_archives"),
   refresh: () => invoke("refresh"),
   setOn: (names, on) => invoke("set_on", { names, on }),
