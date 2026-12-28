@@ -178,6 +178,25 @@ Yêu cầu: "Thêm hướng dẫn, link down, setup folder trong aez luôn đư�
 
 **Không làm:** tự thêm loại trừ cho phần mềm diệt virus (giảm bảo vệ của máy người khác); phát lại file của game hay mod từ chỗ khác.
 
+## Ai đẩy được list (28/12/2026, bản 0.6.1)
+
+Yêu cầu: "chỉ có những ai được add vào repo mod mới có khả năng push bản đồng bộ mod lên git, launcher sẽ detect được có những bản của ai, ai có khả năng push".
+
+GitHub là chỗ giữ quyền: ai không phải cộng tác viên của repo thì GitHub từ chối lệnh push, app có bị sửa cũng vậy. App chỉ hỏi và nói ra cho rõ. Lấy list thì không cần tài khoản.
+
+| Người đang mở app | App hỏi GitHub | Thanh máy ở màn Đồng bộ |
+|---|---|---|
+| chưa đăng nhập, hoặc đăng nhập đã hết hạn | không hỏi | nói chỉ người được mời mới đẩy được; nút "Đăng nhập GitHub". Đăng nhập xong thì về lại màn này, chưa đẩy gì |
+| đăng nhập, không được mời | quyền của mình, lời mời của mình | nói vẫn lấy list được và nhờ ai; nút đẩy khóa |
+| đăng nhập, có lời mời chưa nhận | như trên | nút "Mở lời mời"; quay lại cửa sổ app thì tự hỏi lại |
+| cộng tác viên | danh sách cộng tác viên | nút "Đồng bộ lên GitHub"; mỗi người một dòng quyền |
+| chủ repo | thêm lời mời đang chờ | như trên, có cả người chưa nhận lời mời |
+| đăng nhập, GitHub không trả lời | | nút đẩy vẫn mở; lúc đẩy app hỏi lại, và GitHub vẫn là chỗ quyết định |
+
+- Danh sách cộng tác viên chỉ người đẩy được mới xem được (luật của GitHub). Người chỉ lấy list thì thấy có list của ai, không thấy ai có quyền. App không chép danh sách đó vào repo, vì repo công khai.
+- Có list mà không còn trong danh sách cộng tác viên: ghi "Không còn quyền đẩy", list vẫn lấy được.
+- Tên trên GitHub không phân biệt hoa thường nên so như vậy. Lời mời quá hạn coi như không có.
+
 ## Còn lại
 
 - Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).

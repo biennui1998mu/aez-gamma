@@ -55,6 +55,7 @@ Bổ sung 28/12/2026:
 
 14. Có bản mới của GAMMA, xrRazom hoặc app thì màn Chơi có nút cập nhật; một hộp thoại chọn từng thứ. Nâng xrRazom xong thì file game và mod đều giống gói của tác giả từng byte, mod tự thêm và save còn nguyên, hoàn tác trả lại bản cũ.
 15. Bộ cài app trong repo bị sửa, thiếu chữ ký, hoặc là bản cũ hơn thì app không nhận.
+16. Chỉ cộng tác viên của repo mod đẩy được list. Màn Đồng bộ cho thấy có list của ai; người đẩy được thì thấy thêm ai có quyền đẩy. Lấy list thì không cần đăng nhập.
 
 ## Câu hỏi còn mở
 

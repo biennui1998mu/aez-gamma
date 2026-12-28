@@ -2,6 +2,12 @@
 
 Mỗi bản một mục, tên mục đúng bằng số trong `Cargo.toml`. Các dòng gạch đầu dòng hiện trong popup của app, nên viết cho người chơi đọc.
 
+## 0.6.1
+
+- Màn Đồng bộ cho thấy ai được đẩy list, ai được mời mà chưa nhận, ai không còn quyền
+- Được mời vào repo thì app báo có lời mời và mở đúng trang để nhận
+- Người chỉ lấy list không cần tài khoản GitHub, app nói rõ điều đó
+
 ## 0.6.0
 
 - Máy chưa có gì cũng cài được ngay trong app: bấm một nút, app tải và cài cả Anomaly lẫn GAMMA

@@ -412,6 +412,14 @@ export function App({ api }: { api: Api }) {
   useEffect(() => {
     if (onSync && root) void loadPeople();
   }, [onSync, root, repo, loadPeople]);
+  // The invitation is accepted in the browser, so the answer may be new when the player comes back.
+  const invited = onSync && !!people?.invited;
+  useEffect(() => {
+    if (!invited) return;
+    const again = () => void loadPeople();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [invited, loadPeople]);
 
   /** Runs one long job in the log. Gives nothing back when it failed or was stopped. */
   const run = async <T,>(title: string, job: () => Promise<T>, text: (result: T) => string, quiet = false, place: Tab = "log"): Promise<T | undefined> => {
@@ -435,10 +443,6 @@ export function App({ api }: { api: Api }) {
 
   const push = async (along: Extras, dropGone = false) => {
     setAsk(null);
-    if (!people?.me) {
-      const signed = await run("Đăng nhập GitHub", () => api.signIn().then(() => true), () => "Đã đăng nhập.");
-      if (!signed) return;
-    }
     const done = await run("Đồng bộ lên GitHub", () => api.push(dropGone, along), (done) => done.gone.length + done.others.length
       ? "Chưa đẩy gì."
       : done.same
@@ -447,6 +451,11 @@ export function App({ api }: { api: Api }) {
     // The app has it written down; this is the copy on screen.
     if (done) setSnap((now) => now && { ...now, along });
     if (done && done.gone.length + done.others.length) setAsk({ kind: "gone", names: done.gone, others: done.others });
+  };
+  const signIn = async () => {
+    if (!await run("Đăng nhập GitHub", () => api.signIn().then(() => true), () => "Đã đăng nhập.")) return;
+    setPeople(null);
+    setTab("sync");
   };
   const askPush = () => {
     const before = people?.players.some((p) => p.name === people.me);
@@ -652,12 +661,16 @@ export function App({ api }: { api: Api }) {
   const percent100 = working && log.step && log.step.total > 0 ? Math.min(100, Math.floor((log.step.done / log.step.total) * 100)) : null;
   const mine = people?.players.find((p) => p.name === people.me);
   const bar = tab === "sync" ? {
-    title: people?.me ? (people.mayPush === false ? "Bạn chưa được mời vào repo" : `List của ${people.me}`) : "List của bạn",
-    text: people?.mayPush === false ? "Nhờ chủ repo thêm bạn ở Settings, Collaborators trên GitHub."
+    title: !people ? "List của bạn" : !people.me ? "Bạn chưa đăng nhập GitHub"
+      : people.invited ? "Bạn có lời mời chưa nhận" : people.mayPush === false ? "Bạn chỉ lấy list" : `List của ${people.me}`,
+    text: people && !people.me ? "Lấy list thì không cần. Chỉ người được mời vào repo mới đẩy list lên được."
+      : people?.invited ? "Bấm Accept trên trang GitHub, rồi quay lại đây là đẩy list được."
+      : people?.mayPush === false ? "Muốn đẩy thì nhờ chủ repo mời bạn ở Settings, Collaborators trên GitHub."
       : mine ? `Đẩy lần cuối ${ago(mine.time)}, có ${mine.own} mod tự thêm.`
-      : people && !people.me ? "Bấm nút sẽ mở GitHub để đăng nhập trước."
       : "Bạn chưa đẩy list lần nào.",
-    action: <button className="main" disabled={working || !people || people.mayPush === false} onClick={askPush}>Đồng bộ lên GitHub</button>,
+    action: people && !people.me ? <button className="main" disabled={working} onClick={() => void signIn()}>Đăng nhập GitHub</button>
+      : people?.invited ? <button className="main" disabled={working} onClick={() => void api.openRepo(true).catch(fail)}>Mở lời mời</button>
+      : <button className="main" disabled={working || !people || people.mayPush === false} onClick={askPush}>Đồng bộ lên GitHub</button>,
   } : tab === "setup" ? {
     title: working ? "Đang cài" : work?.state === "bad" ? "Chưa cài xong" : look?.problem ? "Chưa cài được ở đây" : look?.begun ? "Sẵn sàng cài tiếp" : "Sẵn sàng cài",
     text: working ? (stopping ? "Đang dừng" : log.step ? `${log.step.title}${percent100 === null ? "" : `, ${percent100}%`}` : work.text)

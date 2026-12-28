@@ -43,7 +43,9 @@ export function mock(): Api {
   let tellJob: (e: JobEvent) => void = () => {};
   const now = Date.now() / 1000;
   const marks = (from: Line[]) => from.map((l) => (l.kind === "separator" ? "|" : !l.on ? "." : l.number ? "g" : "m")).join("");
-  const people: People = { me: query.has("signedout") ? null : "biennui1998mu", mayPush: query.has("uninvited") ? false : true, players: query.has("nobody") ? [] : [
+  const people: People = { me: query.has("signedout") ? null : "biennui1998mu", mayPush: query.has("signedout") ? null : !query.has("uninvited") && !query.has("invited"), invited: query.has("invited"),
+    writers: ["signedout", "uninvited", "invited"].some((q) => query.has(q)) ? null
+      : [{ name: "biennui1998mu", waiting: false }, { name: "An-Em-Hai", waiting: false }, { name: "chua-day-gi", waiting: false }, { name: "ban-moi", waiting: true }], players: query.has("nobody") ? [] : [
     { name: "biennui1998mu", time: now - 7300, gamma, on: 612, own: 35, bytes: 13_800_000_000, marks: marks(make(820)), xrrazom: "1.5-dev.60a226129d", mcm: true, saves: 0 },
     { name: "an-em-hai", time: now - 400, gamma: "17/12/2026 (91ad391)", on: 588, own: 12, bytes: 2_100_000_000, marks: marks(make(760).map((l, i) => ({ ...l, on: l.on && i % 7 !== 0 }))), xrrazom: "1.6", mcm: true, saves: 2 },
     { name: "mot-nguoi-co-ten-dai-lam-luon-do", time: now - 9 * 86400, gamma: "", on: 40, own: 0, bytes: 0, marks: marks(make(40)), xrrazom: null, mcm: false, saves: 0 },
@@ -173,7 +175,7 @@ export function mock(): Api {
     setRepo: (value) => { repo = value; return wait(snap()); },
     openRepo: () => refuse("Không mở được trình duyệt."),
     people: () => (query.has("offline") ? refuse("Không kết nối được GitHub. Kiểm tra mạng rồi bấm Tải lại.") : wait(people, 500)),
-    signIn: async () => { await wait(0, 800); people.me = "biennui1998mu"; },
+    signIn: async () => { await wait(0, 800); Object.assign(people, { me: "biennui1998mu", mayPush: true, writers: [{ name: "biennui1998mu", waiting: false }] }); },
     push: async (dropGone, chosen) => {
       along = chosen;
       await play("Đẩy mod lên GitHub", [["command", "git push origin main"], ["output", "To https://github.com/biennui1998mu/gamma-mods.git"], ["good", "Đã đồng bộ lên GitHub."]]);

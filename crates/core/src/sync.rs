@@ -9,7 +9,7 @@ use crate::archive::safe_path;
 use crate::error::{Error, Explain, Result};
 use crate::extras::{self, Extras, Saved};
 use crate::gamma::unnumbered;
-use crate::git::{Git, Person, Repo, Source, TreeFile};
+use crate::git::{Access, Git, Person, Repo, Source, TreeFile};
 use crate::hash::{self, Cache, Wanted};
 use crate::instance::Instance;
 use crate::job::{Job, Tone};
@@ -312,6 +312,9 @@ impl Sync {
     }
     pub fn may_push(&self, job: &Job) -> Option<bool> {
         self.repo.may_push(job)
+    }
+    pub fn access(&self, job: &Job) -> Access {
+        self.repo.access(job)
     }
 
     fn read_list(&self, commit: &str, name: &str, job: &Job) -> Result<(Shared, Vec<TreeFile>)> {

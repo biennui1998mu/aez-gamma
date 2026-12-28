@@ -116,6 +116,38 @@ pub struct Person {
     mail: String,
 }
 
+/// Somebody the owner of the repository let in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Writer {
+    pub name: String,
+    /// Invited, but has not said yes yet.
+    pub waiting: bool,
+}
+
+/// What GitHub says about the signed-in account and this repository.
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Access {
+    /// `None` when that cannot be asked.
+    pub may_push: Option<bool>,
+    /// An invitation waits for this account.
+    pub invited: bool,
+    /// GitHub tells only those who may push themselves.
+    pub writers: Option<Vec<Writer>>,
+}
+
+/// The accounts in a list of collaborators that may push.
+fn writers(list: &serde_json::Value) -> Option<Vec<Writer>> {
+    let fine = |who: &&serde_json::Value| who["permissions"]["push"] == true;
+    Some(list.as_array()?.iter().filter(fine).filter_map(|w| Some(Writer { name: w["login"].as_str()?.into(), waiting: false })).collect())
+}
+
+/// The invitations in a list that still count and let somebody push.
+fn invitations(list: &serde_json::Value) -> impl Iterator<Item = &serde_json::Value> {
+    let fine = |i: &&serde_json::Value| i["expired"] != true && ["write", "maintain", "admin"].iter().any(|p| i["permissions"] == *p);
+    list.as_array().into_iter().flatten().filter(fine)
+}
+
 /// `owner/name` of an address on GitHub.
 pub fn github_name(address: &str) -> Option<&str> {
     let rest = address.trim().strip_prefix("https://github.com/").unwrap_or(address.trim());
@@ -525,6 +557,29 @@ impl Repo {
         about["permissions"]["push"].as_bool()
     }
 
+    /// Who may put lists up, as far as the signed-in account may know.
+    pub fn access(&self, job: &Job) -> Access {
+        let mut access = Access::default();
+        let Some(name) = github_name(&self.address) else { return access };
+        let Ok(Some((_, token))) = self.git.stored(false, job) else { return access };
+        let ask = |path: &str| -> Option<serde_json::Value> {
+            serde_json::from_str(&crate::web::get(&format!("https://api.github.com/{path}"), Some(&token)).ok()?).ok()
+        };
+        let Some(about) = ask(&format!("repos/{name}")) else { return access };
+        access.may_push = about["permissions"]["push"].as_bool();
+        if access.may_push == Some(false) {
+            let mine = ask("user/repository_invitations?per_page=100").unwrap_or_default();
+            access.invited = invitations(&mine).any(|i| i["repository"]["full_name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)));
+        } else if access.may_push == Some(true) {
+            access.writers = ask(&format!("repos/{name}/collaborators?per_page=100")).as_ref().and_then(writers);
+            if let (Some(all), true) = (&mut access.writers, about["permissions"]["admin"] == true) {
+                let sent = ask(&format!("repos/{name}/invitations?per_page=100")).unwrap_or_default();
+                all.extend(invitations(&sent).filter_map(|i| Some(Writer { name: i["invitee"]["login"].as_str()?.into(), waiting: true })));
+            }
+        }
+        access
+    }
+
     /// Starts a change on top of the newest state.
     pub fn change<'r>(&'r self, person: &Person) -> Result<Change<'r>> {
         let objects = self.dir.join("aez-up");
@@ -681,6 +736,27 @@ mod tests {
         for other in ["G:\\share", "a/b/c", "https://example.com/a/b", "../x", "a", "a/b?x"] {
             assert_eq!(github_name(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn reads_who_may_push() {
+        let list = serde_json::json!([
+            { "login": "chu-repo", "permissions": { "admin": true, "push": true, "pull": true } },
+            { "login": "Ban-1", "permissions": { "push": true, "pull": true } },
+            { "login": "chi-xem", "permissions": { "push": false, "pull": true } },
+        ]);
+        let names: Vec<_> = writers(&list).unwrap().into_iter().map(|w| w.name).collect();
+        assert_eq!(names, ["chu-repo", "Ban-1"]);
+        assert_eq!(writers(&serde_json::json!({ "message": "Must have push access" })), None);
+
+        let list = serde_json::json!([
+            { "permissions": "write", "expired": false, "invitee": { "login": "moi" } },
+            { "permissions": "write", "expired": true, "invitee": { "login": "qua-han" } },
+            { "permissions": "read", "expired": false, "invitee": { "login": "chi-xem" } },
+        ]);
+        let names: Vec<_> = invitations(&list).map(|i| i["invitee"]["login"].as_str().unwrap()).collect();
+        assert_eq!(names, ["moi"]);
+        assert_eq!(invitations(&serde_json::json!({ "message": "Not Found" })).count(), 0);
     }
 
     #[test]

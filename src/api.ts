@@ -39,7 +39,8 @@ export interface Api {
   deleteOldCopies(): Promise<Snapshot>;
   scene(): Promise<{ src: string; place: string | null } | null>;
   setRepo(repo: string): Promise<Snapshot>;
-  openRepo(): Promise<void>;
+  /** `invitation`: the page where the player says yes to it. */
+  openRepo(invitation?: boolean): Promise<void>;
   people(): Promise<People>;
   signIn(): Promise<void>;
   push(dropGone: boolean, along: Extras): Promise<Pushed>;
@@ -96,7 +97,7 @@ const real: Api = {
   deleteOldCopies: () => invoke("delete_old_copies"),
   scene: () => invoke("scene"),
   setRepo: (repo) => invoke("set_repo", { repo }),
-  openRepo: () => invoke("open_repo"),
+  openRepo: (invitation = false) => invoke("open_repo", { invitation }),
   people: () => invoke("sync_people"),
   signIn: () => invoke("sign_in"),
   push: (dropGone, along) => invoke("sync_push", { dropGone, along }),

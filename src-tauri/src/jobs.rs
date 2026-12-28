@@ -3,7 +3,7 @@
 use crate::{moddb, steam_id, save_settings, snapshot, work, App, Followed, Settings, Snapshot, VERSION};
 use aez_core::extras::Extras;
 use aez_core::gamma::{self, Left};
-use aez_core::git::github_name;
+use aez_core::git::{github_name, Access};
 use aez_core::job::{Event, Job, Tone};
 use aez_core::razom::Shop;
 use aez_core::sync::{self, Lines, Player, Pushed, Sync, DEFAULT_REPO};
@@ -149,12 +149,14 @@ pub async fn set_repo(app: AppHandle, repo: String) -> Result<Snapshot> {
     .await
 }
 
+/// `invitation`: the page where the player says yes to it.
 #[tauri::command]
-pub async fn open_repo(app: AppHandle) -> Result<()> {
-    work(app, |app, state| {
+pub async fn open_repo(app: AppHandle, invitation: bool) -> Result<()> {
+    work(app, move |app, state| {
         let address = address(state);
         let name = github_name(&address).ok_or_else(|| Error::new("Repo này không nằm trên GitHub."))?;
-        app.opener().open_url(format!("https://github.com/{name}"), None::<&str>).map_err(|e| Error::with("Không mở được trình duyệt.", e))
+        let page = if invitation { "/invitations" } else { "" };
+        app.opener().open_url(format!("https://github.com/{name}{page}"), None::<&str>).map_err(|e| Error::with("Không mở được trình duyệt.", e))
     })
     .await
 }
@@ -192,8 +194,8 @@ pub struct People {
     players: Vec<Player>,
     /// Who is signed in on this PC, if anybody.
     me: Option<String>,
-    /// `false`: signed in, but not invited to the repository.
-    may_push: Option<bool>,
+    #[serde(flatten)]
+    access: Access,
 }
 
 /// Everybody's lists. Small enough to stay out of the log.
@@ -206,8 +208,8 @@ pub async fn sync_people(app: AppHandle) -> Result<People> {
             let sync = Sync::open(&inst, &address(state))?;
             let players = sync.players(job)?;
             let me = sync.person(false, job).ok().map(|p| p.login);
-            let may_push = me.is_some().then(|| sync.may_push(job)).flatten();
-            Ok(People { players, me, may_push })
+            let access = if me.is_some() { sync.access(job) } else { Access::default() };
+            Ok(People { players, me, access })
         })
     })
     .await

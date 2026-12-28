@@ -148,8 +148,14 @@ export interface Player {
 }
 export interface People {
   players: Player[];
+  /** Who is signed in on this PC, if anybody. */
   me: string | null;
+  /** `false`: signed in, but not let in. `null`: not known. */
   mayPush: boolean | null;
+  /** An invitation waits for `me`. */
+  invited: boolean;
+  /** Only known to those who may push themselves. */
+  writers: { name: string; waiting: boolean }[] | null;
 }
 export interface Pushed {
   by: string;

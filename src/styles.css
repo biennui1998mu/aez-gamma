@@ -223,6 +223,7 @@ input { user-select: text; cursor: text; }
 .person h3, .person p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person h3 .quiet { font-weight: 400; }
 .person .strip { height: 24px; margin-bottom: 8px; }
+.person > p { grid-column: 2 / -1; }
 
 /* from nothing */
 .setup { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
