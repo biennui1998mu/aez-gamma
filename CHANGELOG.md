@@ -2,6 +2,10 @@
 
 Mỗi bản một mục, tên mục đúng bằng số trong `Cargo.toml`. Các dòng gạch đầu dòng hiện trong popup của app, nên viết cho người chơi đọc.
 
+## 0.7.1
+
+- Màn Mod và màn Chơi ghi cả số mod đang bật lẫn tổng số mod, đang tìm hoặc lọc thì ghi số mod khớp
+
 ## 0.7.0
 
 - Danh sách mod gọn như Mod Organizer, một màn thấy được nhiều mod hơn hẳn

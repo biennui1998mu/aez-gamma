@@ -18,7 +18,7 @@ Chơi                                       Mod, Đồng bộ, Nhật ký
 │            cảnh sống      (xoáy) │       │ │ nội dung                      │ │
 │                                  │       │ │                               │ │
 │ SẴN SÀNG VÀO ZONE                │       │ ├───────────────────────────────┤ │
-│ 702 mod đang bật…                │       │ │ trạng thái   dải mod   [nút]  │ │
+│ 702/864 mod đang bật…            │       │ │ trạng thái   dải mod   [nút]  │ │
 │ ▏▏▏▏▏▏▏▏ dải mod ▏▏▏▏▏▏▏▏▏▏▏▏▏▏▏ │       │ ╲───────────────────────────────┘ │
 │ [ Chơi ] [Cập nhật]  bản, nơi đó │       │        cảnh, mờ và tối            │
 └──────────────────────────────────┘       └──────────────────────────────────┘
@@ -106,6 +106,7 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 | Bật/tắt mod | ô vuông 16, bật thì đầy `bone` và có dấu tích |
 | Hàng | chữ trái, số đếm phải, cắt bằng … |
 | Trùng file | chọn một mod thì những mod liên quan ghi ngay trên hàng, chữ `tan` 12: "bị đè" (mod đang chọn thắng nó) hoặc "đè lên" (nó thắng mod đang chọn). Không tô màu hàng: màu nền chỉ dành cho hàng đang chọn |
+| Số mod | trên thanh công cụ, chữ phụ: "702/864 mod đang bật", đang tìm hoặc lọc thì "12 mod khớp". Luôn ghi cả tổng, cùng kiểu "bật/tổng" với hàng nhóm |
 | Thu gọn / mở hết | một nút hình trên thanh công cụ, đổi hình theo việc nó sẽ làm. App nhớ nhóm nào đang thu gọn |
 | Menu chuột phải | tấm `plate-2` viền `seam` bo 2, mỗi dòng cao 28 chữ 14, phím tắt ở bên phải bằng `ash`, nhóm việc cách nhau một đường kẻ. Việc không làm được lúc này thì mờ đi, không biến mất |
 | Ảnh của mod | khung ngang 16:10 nền `soot` ở đầu bảng chi tiết, ảnh nằm trọn trong khung, không cắt. Nhiều ảnh thì có nút lùi, tới và số "2/5". Bấm vào ảnh thì mở hộp thoại rộng. Mod không có ảnh thì không có khung |

@@ -160,6 +160,7 @@ input { user-select: text; cursor: text; }
 /* the list */
 .mods, .sync { display: flex; flex-direction: column; }
 .tools { display: flex; align-items: center; gap: 8px; padding: 16px 24px 12px; }
+.tools .count { flex: 1 0 auto; white-space: nowrap; }
 .search { position: relative; display: flex; align-items: center; flex: 0 1 280px; min-width: 140px; }
 .search > svg { position: absolute; left: 12px; color: var(--ash); }
 .search input { width: 100%; padding: 0 36px; }

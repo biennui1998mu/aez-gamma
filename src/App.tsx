@@ -551,7 +551,10 @@ export function App({ api }: { api: Api }) {
   const trouble = useMemo(() => new Set(wrong.map((f) => f.name)), [wrong]);
   const rows = useMemo(() => rowsOf(lines, closed, search, show, trouble), [lines, closed, search, show, trouble]);
   const chosen = useMemo(() => lines.filter((l) => selected.has(l.name)), [lines, selected]);
-  const active = useMemo(() => lines.filter((l) => l.kind === "mod" && l.on).length, [lines]);
+  const active = useMemo(() => {
+    const mods = lines.filter((l) => l.kind === "mod");
+    return `${mods.filter((l) => l.on).length}/${mods.length} mod đang bật`;
+  }, [lines]);
   const marks = useMemo(() => marksOf(lines, trouble), [lines, trouble]);
   const narrowed = search.trim() !== "" || show !== "all";
   const one = tab === "mods" && chosen.length === 1 ? chosen[0]! : null;
@@ -694,7 +697,7 @@ export function App({ api }: { api: Api }) {
     : snap.busy ? "Đóng chương trình đó để chơi hoặc đổi mod ở đây."
     : working ? (work.quiet ? "Cứ chơi trong lúc này. Đổi mod thì chờ xong." : "Chơi và đổi mod được lại khi việc này xong.")
     : wrong.length ? "Game vẫn chạy được, nhưng sẽ thiếu đồ của các mod này."
-    : `${active} mod đang bật${findings ? ", không mod nào thiếu" : ""}.`;
+    : `${active}${findings ? ", không mod nào thiếu" : ""}.`;
   const mainButton = installed
     ? <button className="main" disabled={taken || (working && !work.quiet)} onClick={() => void play()}
         onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)} onFocus={(e) => setNear(e.currentTarget.matches(":focus-visible"))} onBlur={() => setNear(false)}>{running ? "Đang chơi" : "Chơi"}</button>
@@ -797,7 +800,7 @@ export function App({ api }: { api: Api }) {
                 <button className="icon" disabled={narrowed || !groups.length} aria-label={anyOpen ? "Thu gọn hết" : "Mở hết"} title={anyOpen ? "Thu gọn hết" : "Mở hết"} onClick={() => openAll(!anyOpen)}>
                   {anyOpen ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
                 </button>
-                <span className="grow" />
+                <span className="quiet count grow">{narrowed ? `${rows.filter((r) => r.line.kind === "mod").length} mod khớp` : active}</span>
                 <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={14} />Thêm nhóm</button>
                 <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={14} />Cài mod</button>
               </div>
