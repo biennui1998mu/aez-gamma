@@ -183,8 +183,7 @@ Yêu cầu: "Thêm hướng dẫn, link down, setup folder trong aez luôn đư�
 - Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).
 - Kéo file từ Explorer vào cửa sổ bằng tay (mới giả lập sự kiện thả file).
 - Chạy một bản cập nhật GAMMA thật trên bản cài thật (hiện chưa có bản mới để chạy).
-- Cài GAMMA từ đầu trên máy trắng, kiểm co-op.
-- Chạy thật bước app tự cài bản mới của chính nó (mới diễn tập với bộ cài giả).
+- Tải trọn 384 trang ModDB trong một lần cài từ đầu (mới tải thật 2 mod), kiểm co-op.
 
 ## Quyết định
 
