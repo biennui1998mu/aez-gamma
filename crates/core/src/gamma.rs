@@ -192,6 +192,41 @@ pub fn check(inst: &Instance, list_address: &str, job: &Job) -> Result<bool> {
     Ok(!old.is_empty() && new.iter().any(|r| !old.iter().any(|o| o.number == r.number && o.same_mod(r) && o.same_files(r))))
 }
 
+/// The page that says which G.A.M.M.A. Launcher is the current one. Nothing else says so.
+pub const LAUNCHER_PAGE: &str = "https://raw.githubusercontent.com/Grokitach/Stalker_GAMMA/main/README.md";
+
+/// The version of the G.A.M.M.A. Launcher, `8.6`: the one here, and a newer one if there is any.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Launcher {
+    pub here: String,
+    pub new: Option<String>,
+}
+
+/// The version Windows shows for a program, out of the fixed block every version resource has.
+fn file_version(program: &[u8]) -> Option<(u16, u16)> {
+    const START: [u8; 8] = [0xBD, 0x04, 0xEF, 0xFE, 0, 0, 1, 0];
+    let at = program.windows(START.len()).position(|w| w == START)? + START.len();
+    let half = |i: usize| Some(u16::from_le_bytes(program.get(at + i..at + i + 2)?.try_into().ok()?));
+    Some((half(2)?, half(0)?))
+}
+
+/// `8.6` out of a badge like `launcher-v8.6-ffc72b`.
+fn announced(page: &str) -> Option<(u16, u16)> {
+    let text: String = page.split_once("badge/launcher-v")?.1.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let mut parts = text.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next().unwrap_or("0").parse().ok()?))
+}
+
+/// Looks whether the G.A.M.M.A. Launcher itself is still the current one. This app does everything it
+/// does, but some still open it. `None`: it is not here.
+pub fn launcher(inst: &Instance, page: &str) -> Result<Option<Launcher>> {
+    let Ok(program) = fs::read(inst.installer_dir().join("G.A.M.M.A. Launcher.exe")) else { return Ok(None) };
+    let Some(here) = file_version(&program) else { return Ok(None) };
+    let new = announced(&newest_text(page)?).filter(|new| *new > here);
+    let text = |(major, minor): (u16, u16)| format!("{major}.{minor}");
+    Ok(Some(Launcher { here: text(here), new: new.map(text) }))
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preview {
@@ -914,6 +949,16 @@ fn pour(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_version_of_the_launcher() {
+        let mut program = b"MZ..padding".to_vec();
+        program.extend([0xBD, 0x04, 0xEF, 0xFE, 0, 0, 1, 0, 6, 0, 8, 0, 0, 0, 0, 0]);
+        assert_eq!(file_version(&program), Some((8, 6)));
+        assert_eq!(file_version(&program[..20]), None);
+        assert_eq!(announced("(https://img.shields.io/badge/gamma-v0.9.5.1-f5dd42) (https://img.shields.io/badge/launcher-v8.10-ffc72b?x)"), Some((8, 10)));
+        assert_eq!(announced("nothing"), None);
+    }
 
     fn list(text: &str) -> Vec<Wish> {
         text.split_whitespace().map(|w| Wish { name: w[1..].into(), on: w.starts_with('+') }).collect()

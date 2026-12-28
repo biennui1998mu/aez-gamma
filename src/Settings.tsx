@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Api } from "./api";
 import { Dialog } from "./Dialog";
-import type { Snapshot } from "./types";
+import type { News, Snapshot } from "./types";
 import { gammaName, size } from "./words";
 
 const exeName = (exe: string) => exe.replace(/^bin\/Anomaly|\.exe$/gi, "").replace(/AVX$/i, " (AVX)");
@@ -15,11 +15,13 @@ export function Settings(props: {
   onGameSettings: () => void;
   onDeleteCopies: () => void;
   locked: boolean;
+  news: News | null;
   onUpdate: () => void;
   onRepo: (repo: string) => Promise<boolean>;
 }) {
   const { api, snapshot } = props;
   const [copies, setCopies] = useState<number | null>(null);
+  const razom = snapshot.install?.xrrazom ?? props.news?.xrrazom?.here;
   const [sure, setSure] = useState(false);
   const [repo, setRepo] = useState(snapshot.repo);
   useEffect(() => {
@@ -51,7 +53,11 @@ export function Settings(props: {
           <span className="switch"><i /></span>
         </button>
         <div className="setting">
-          <div><h3>{gammaName(snapshot.install.gamma)}</h3><p className="quiet">Xem có bản mới không, và tải lại các mod GAMMA đang trống.</p></div>
+          <div><h3>Phiên bản</h3>
+            <p className="quiet">{gammaName(snapshot.install.gamma)}</p>
+            <p className="quiet">{razom ? `xrRazom ${razom}` : props.news?.xrrazom ? (props.news.xrrazom.ownBuild ? "xrRazom không rõ bản" : "Chưa cài xrRazom") : "xrRazom chưa kiểm tra"}</p>
+            {props.news?.launcher && <p className="quiet">GAMMA Launcher {props.news.launcher.here}{props.news.launcher.new && `, đã có bản ${props.news.launcher.new}`}</p>}
+            <p className="quiet">Anh Em Zone Launcher {snapshot.app}</p></div>
           <button disabled={props.locked} onClick={props.onUpdate}>Kiểm tra</button>
         </div>
         <form className="setting" onSubmit={(e) => { e.preventDefault(); void props.onRepo(repo); }}>

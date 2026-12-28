@@ -11,6 +11,8 @@ use aez_core::instance::Busy;
 use aez_core::package::{self, Package, Part, Plan};
 use aez_core::store::{check_name, Finding, Line};
 use aez_core::sync::{DEFAULT_REPO, RAZOM_LABEL};
+use aez_core::razom::Shop;
+use aez_core::upgrade::UPGRADE_LABEL;
 use aez_core::{gamma, launch, Error, Instance, Result, Store};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -19,6 +21,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -87,6 +91,8 @@ impl Inner {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
+    /// The version of this app.
+    app: &'static str,
     install: Option<Install>,
     lines: Vec<Line>,
     undo: Option<String>,
@@ -111,6 +117,8 @@ struct Install {
     version: Option<String>,
     /// The day and the short name of the installed state; the version number hardly ever moves.
     gamma: String,
+    /// The release of xrRazom, as far as it is known without asking anybody.
+    xrrazom: Option<String>,
 }
 
 fn steam_id(settings: &Settings, inst: &Instance) -> Option<String> {
@@ -124,7 +132,9 @@ fn steam_id(settings: &Settings, inst: &Instance) -> Option<String> {
 fn snapshot(inner: &Inner) -> Snapshot {
     let inst = inner.store.as_ref().map(|s| &s.inst);
     Snapshot {
-        install: inst.map(|i| Install { root: i.root.clone(), game_dir: i.game_dir.clone(), version: i.gamma_version(), gamma: inner.gamma.clone() }),
+        app: VERSION,
+        install: inst.map(|i| Install { root: i.root.clone(), game_dir: i.game_dir.clone(), version: i.gamma_version(), gamma: inner.gamma.clone(),
+            xrrazom: Shop::open(i).known(&i.game_dir).map(|r| r.version().to_string()) }),
         lines: inner.store.as_ref().map(Store::lines).unwrap_or_default(),
         undo: inner.store.as_ref().and_then(|s| s.undo_label().map(str::to_string)),
         redo: inner.store.as_ref().and_then(|s| s.redo_label().map(str::to_string)),
@@ -179,6 +189,8 @@ fn open_store(inner: &mut Inner, folder: &Path) -> Result<Option<String>> {
     }
     let (store, recovered) = Store::open(Instance::open(folder)?)?;
     package::clear_work(&store.inst);
+    // The installer this very version came from.
+    let _ = std::fs::remove_dir_all(store.inst.own_dir().join("app"));
     inner.gamma = gamma::state_name(&store.inst);
     inner.conflicts = None;
     inner.package = None;
@@ -304,7 +316,7 @@ async fn step_back(app: AppHandle, job: impl FnOnce(&mut Store) -> Result<Option
         let mut inner = state.lock();
         inner.conflicts = None;
         let store = inner.store_to_change()?;
-        if job(store)?.is_some_and(|l| l.starts_with(gamma::UPDATE_LABEL) || l.starts_with(RAZOM_LABEL)) {
+        if job(store)?.is_some_and(|l| [gamma::UPDATE_LABEL, RAZOM_LABEL, UPGRADE_LABEL].iter().any(|own| l.starts_with(own))) {
             gamma::clear_shaders(&store.inst);
         }
         let gamma = gamma::state_name(&store.inst);
@@ -357,23 +369,13 @@ struct PackageView {
     notes: Vec<String>,
 }
 
-/// Whether a file of the game exists, in the words a FOMOD script uses.
-fn file_state(store: &Store) -> impl Fn(&str) -> &'static str {
-    let mut places = vec![store.inst.game_dir.clone()];
-    places.extend(store.active().iter().map(|n| store.inst.mod_dir(n)));
-    move |path| {
-        let safe = aez_core::archive::safe_path(path);
-        if safe.is_some_and(|p| places.iter().any(|dir| dir.join(&p).exists())) { "Active" } else { "Missing" }
-    }
-}
-
 fn view_package(inner: &mut Inner) -> Result<PackageView> {
     let store = inner.store.as_ref().ok_or_else(|| Error::new("Hãy chọn thư mục GAMMA trước."))?;
     let package = inner.package.as_mut().ok_or_else(|| Error::new("Hãy kéo lại file mod vào."))?;
     let older = package.older_copies(store);
     let (parts, questions) = match &mut package.plan {
         Plan::Parts(parts) => (Some(parts.clone()), None),
-        Plan::Questions(fomod) => (None, Some(fomod.view(&file_state(store)))),
+        Plan::Questions(fomod) => (None, Some(fomod.view(&store.file_state()))),
     };
     Ok(PackageView {
         id: package.id,
@@ -506,7 +508,7 @@ async fn install(app: AppHandle, name: String, over: Option<String>) -> Result<I
             }
         };
         let ready = store.ready_dir(package.id);
-        let state = file_state(store);
+        let state = store.file_state();
         let built = package.build(&ready, &state).and_then(|()| store.put_in(package.id, &name));
         if let Err(e) = built {
             // Nothing went in, so what was put together is of no use. The unpacked copy stays for another try.
@@ -632,7 +634,8 @@ fn main() {
             open_package, stop_package, close_package, pick_option, pick_part, picture, install,
             play, set_play_options, show_folder, old_copies, delete_old_copies,
             jobs::stop_job, jobs::set_repo, jobs::open_repo, jobs::scene, jobs::sync_people, jobs::sign_in, jobs::sync_push,
-            jobs::sync_plan, jobs::sync_take, jobs::gamma_check, jobs::gamma_plan, jobs::gamma_update
+            jobs::sync_plan, jobs::sync_take, jobs::updates_check, jobs::updates_plan, jobs::updates_run,
+            jobs::open_launcher_page
         ])
         .on_window_event(|window, event| {
             // The download window is part of the app and goes with it.

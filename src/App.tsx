@@ -8,11 +8,12 @@ import { marksOf, rowsOf, stepBefore, type Show } from "./list";
 import { Log, useLog } from "./Log";
 import { ModList, type ListHandle } from "./ModList";
 import { alongText, EVERYTHING } from "./Along";
-import { GoneDialog, LeftDialog, PushDialog, TakeDialog, UpdateDialog } from "./Previews";
+import { GoneDialog, LeftDialog, PushDialog, TakeDialog } from "./Previews";
 import { Settings } from "./Settings";
 import { Strip } from "./Strip";
 import { Sync } from "./Sync";
-import type { Extras, Finding, GammaUpdate, Left, Line, PackageView, People, Problem, Snapshot, TakePreview } from "./types";
+import type { Extras, Finding, Left, Line, News, PackageView, People, Problem, Snapshot, TakePreview, Updates, Wanted } from "./types";
+import { newsOf, UpdatesDialog } from "./Updates";
 import { ago, gammaName, size } from "./words";
 
 type Note = { id: number; text: string; undo?: boolean; bad?: boolean; detail?: string };
@@ -25,7 +26,7 @@ type Ask =
   | { kind: "push" }
   | { kind: "gone"; names: string[]; others: string[] }
   | { kind: "take"; preview: TakePreview }
-  | { kind: "update"; update: GammaUpdate }
+  | { kind: "updates"; updates: Updates }
   | { kind: "left"; left: Left[] };
 
 type Tab = "play" | "mods" | "sync" | "log";
@@ -80,7 +81,7 @@ export function App({ api }: { api: Api }) {
   const [stopping, setStopping] = useState(false);
   const [people, setPeople] = useState<People | null>(null);
   const [peopleProblem, setPeopleProblem] = useState<Problem | null>(null);
-  const [newGamma, setNewGamma] = useState(false);
+  const [news, setNews] = useState<News | null>(null);
   const [scene, setScene] = useState<{ src: string; place: string | null } | null>(null);
   const log = useLog(api);
   const list = useRef<ListHandle>(null);
@@ -302,6 +303,7 @@ export function App({ api }: { api: Api }) {
 
   const root = snap?.install?.root;
   const gamma = snap?.install?.gamma;
+  const xrrazom = snap?.install?.xrrazom;
   const repo = snap?.repo;
   useEffect(() => {
     if (!root) return;
@@ -313,9 +315,10 @@ export function App({ api }: { api: Api }) {
   useEffect(() => {
     if (!root) return;
     let stale = false;
-    api.gammaCheck().then((found) => !stale && setNewGamma(found), () => {});
+    setNews(null);
+    api.checkUpdates().then((found) => !stale && setNews(found), () => {});
     return () => void (stale = true);
-  }, [api, root, gamma]);
+  }, [api, root, repo, gamma, xrrazom]);
 
   const loadPeople = useCallback(async () => {
     setPeopleProblem(null);
@@ -381,22 +384,29 @@ export function App({ api }: { api: Api }) {
     setSelected(EMPTY);
     tell({ text: `Đã lấy list của ${preview.by}.`, undo: next.undoable });
   };
-  const planUpdate = async () => {
+  const planUpdates = async () => {
     setAsk(null);
-    const update = await run("Xem bản GAMMA mới", api.planGamma, () => "Đã xem xong, chưa đổi gì.");
-    if (update) {
-      if (update.preview.nothing) setNewGamma(false);
-      setAsk({ kind: "update", update });
-    }
+    const updates = await run("Kiểm tra bản mới", api.planUpdates, () => "Đã xem xong, chưa đổi gì.");
+    if (updates) setAsk({ kind: "updates", updates });
   };
-  const update = async (to: string) => {
+  const update = async (updates: Updates, wanted: Wanted) => {
     setAsk(null);
-    const done = await run("Cập nhật GAMMA", api.updateGamma, (d) => d.left.length ? `Đã lên bản ${to}, còn ${d.left.length} mod chưa tải được.` : `Đã lên bản ${to}.`);
+    const names = { gamma: `GAMMA ${updates.gamma?.preview.to}`, xrrazom: `xrRazom ${updates.xrrazom?.version}`, app: `app ${updates.app?.version}` };
+    const title = "Cập nhật";
+    const ended = (text: string, bad: boolean) => { setWork({ title, state: bad ? "bad" : "good", text }); return text; };
+    const done = await run(title, () => api.update(wanted), () => "");
     if (!done) return;
     setSnap(done.snapshot);
-    setNewGamma(done.left.length > 0);
+    if (done.done.includes("app")) return void ended("App đang đóng để cài bản mới, rồi tự mở lại.", false);
+    const good = `Đã lên ${done.done.map((what) => names[what]).join(" và ")}.`;
+    if (done.failed) {
+      const text = ended(`${good} Chưa xong ${names[done.failed.what]}: ${done.failed.error.message}`, true);
+      return tell({ text, detail: done.failed.error.detail, bad: true });
+    }
+    ended(done.left.length ? `${good} Còn ${done.left.length} mod GAMMA chưa tải được.` : good, false);
     if (done.left.length) setAsk({ kind: "left", left: done.left });
-    else tell({ text: `GAMMA đã lên bản ${to}.`, undo: true });
+    // Undo takes back one of them at a time, so it is only offered where that is plain.
+    else tell({ text: good, undo: done.done.length === 1 });
   };
   const stop = () => {
     setStopping(true);
@@ -514,6 +524,8 @@ export function App({ api }: { api: Api }) {
   // Only mods from the list of G.A.M.M.A. have an address to fetch them from again.
   const mendable = lines.some((l) => l.number !== null && trouble.has(l.name));
   const showBar = tab !== "play" && installed;
+  const newer = newsOf(news);
+  const razom = xrrazom ?? news?.xrrazom?.here;
 
   return (
     <div className="app" data-tab={installed ? tab : "play"} data-drop={dropping || undefined}>
@@ -574,7 +586,7 @@ export function App({ api }: { api: Api }) {
       ) : (
         <main className="home">
           <h1>S.T.A.L.K.E.R. G.A.M.M.A.</h1>
-          <p>{installed ? `${gammaName(gamma ?? "")}${newGamma ? ", đã có bản mới hơn" : ""}. Kéo file mod vào đây để cài thêm.` : "Cài mod, sắp xếp mod và chơi, tất cả ở đây."}</p>
+          <p>{installed ? `${gammaName(gamma ?? "")}${razom ? `, xrRazom ${razom}` : ""}. Kéo file mod vào đây để cài thêm.` : "Cài mod, sắp xếp mod và chơi, tất cả ở đây."}</p>
         </main>
       )}
 
@@ -584,7 +596,7 @@ export function App({ api }: { api: Api }) {
           <h2>{status}</h2>
           <p>{under}</p>
           {strip}
-          <div className="buttons">{mainButton}{seeTrouble}{!waiting && (newGamma || mendable) && <button onClick={() => void planUpdate()}>{newGamma ? "Cập nhật GAMMA" : "Tải lại mod trống"}</button>}{working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}</div>
+          <div className="buttons">{mainButton}{seeTrouble}{!waiting && (newer || mendable) && <button onClick={() => void planUpdates()}>{newer ?? "Tải lại mod trống"}</button>}{working && <button onClick={() => setTab("log")}>Xem nhật ký</button>}</div>
         </section>
         <section className={work?.state === "bad" && tab === "log" ? "paint-bar bad" : "paint-bar"} data-wide={tab !== "mods" || undefined} aria-hidden={!showBar} inert={!showBar}>
           <div><h2>{bar.title}</h2><p title={bar.text}>{bar.text}</p></div>
@@ -613,13 +625,17 @@ export function App({ api }: { api: Api }) {
         <Settings api={api} snapshot={snap} onClose={() => setAsk(null)} onFolder={() => void choose()}
           onOptions={(exe, spacewar) => void apply(api.setPlayOptions(exe, spacewar))} onGameSettings={() => launch(true)}
           onDeleteCopies={() => void apply(api.deleteOldCopies())}
-          locked={waiting} onUpdate={() => void planUpdate()}
+          locked={waiting} news={news} onUpdate={() => void planUpdates()}
           onRepo={(value) => apply(api.setRepo(value)).then((ok) => { if (ok) setPeople(null); return ok; })} />
       )}
       {ask?.kind === "push" && <PushDialog repo={snap.repo} before={snap.along} first={!mine} onClose={() => setAsk(null)} onPush={(along) => void push(along)} />}
       {ask?.kind === "gone" && <GoneDialog names={ask.names} others={ask.others} onClose={() => { setAsk(null); setTab("sync"); }} onPush={() => void push(snap.along ?? EVERYTHING, true)} />}
       {ask?.kind === "take" && <TakeDialog preview={ask.preview} before={snap.take} onClose={() => { setAsk(null); setTab("sync"); }} onTake={(along) => void take(ask.preview, along)} />}
-      {ask?.kind === "update" && <UpdateDialog update={ask.update} onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdate()} onUpdate={() => void update(ask.update.preview.to)} />}
+      {ask?.kind === "updates" && (
+        <UpdatesDialog updates={ask.updates} snapshot={snap} others={(people?.players ?? []).flatMap((p) => (p.xrrazom && p.name !== people?.me ? [{ name: p.name, xrrazom: p.xrrazom }] : []))}
+          onClose={() => { setAsk(null); setTab("play"); }} onAgain={() => void planUpdates()} onLauncher={() => void api.openLauncherPage().catch(fail)}
+          onUpdate={(wanted) => void update(ask.updates, wanted)} />
+      )}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (
         <Dialog title={`${ask.list.length} mod đang trống`} onClose={() => setAsk(null)}

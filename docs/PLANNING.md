@@ -43,12 +43,40 @@ Tauri 2 + Rust (lõi, không phụ thuộc giao diện, test được bằng th�
 | 3. Máy bạn | Đồng bộ qua GitHub (xong), bộ cài `.exe` (xong), cài GAMMA từ đầu (chưa) |
 | 4. Co-op | So config hai máy, chỉ bên cần sửa; tự cập nhật app |
 
+## Cập nhật mọi thứ từ một chỗ (28/12/2026, bản 0.4.0)
+
+Yêu cầu: "bộ cài cần tích hợp khả năng check + nâng cấp version của xrRazom,... các kiểu luôn".
+
+**Tự kiểm lúc mở app, không hỏi:** GAMMA, xrRazom, app. Ba việc chạy cùng lúc, việc nào không có mạng thì im lặng. Mod tự thêm không kiểm: 30 trên 34 mod của anh Sơn không ghi nguồn tải; bản mới của chúng đi theo list của bạn bè.
+
+**Khi nào mời lên xrRazom mới.** So **ngày phát hành**, không so số (tên bản thử không xếp được). Đích luôn là bản chính thức mới nhất có gói Slim kèm mã sha256.
+
+| Đang dùng | Bản chính thức mới nhất | App làm gì |
+|---|---|---|
+| 1.5-dev (17/12) | 1.6 (26/12) | mời lên 1.6 |
+| 1.6 | 1.6 | im lặng |
+| 1.6, có 1.7-dev mới hơn | 1.6 | im lặng; bản thử chỉ vào được phòng cùng bản thử |
+| 1.7-dev (sau 26/12) | 1.6 | im lặng, không hạ cấp |
+| bản tác giả đã gỡ khỏi trang | 1.6 | mời lên 1.6: máy khác không còn tải được bản cũ |
+| tự build | 1.6 | không tự mời; bấm Kiểm tra mới hiện, và nói rõ |
+| chưa cài | 1.6 | không tự mời; bấm Kiểm tra thì hiện, công tắc tắt |
+| exe đã 1.6 nhưng mod còn 1.5 | 1.6 | bấm Kiểm tra thì hiện, chỉ thay mod |
+
+**Nâng xrRazom gồm hai phần trong một lần đổi:** file game (`Anomaly/`) và mod `xrRazom Co-op`, vì hai phần phải cùng bản. Mod dựng bằng chính bảng cài của tác giả, trả lời sẵn: đã chép file game, đang dùng G.A.M.M.A., còn lại theo mục tác giả khuyên. Dựng xong kiểm lại: mọi file trong `gamedata/` và `gamma/gamedata/` của gói phải có mặt. Bảng cài đổi khác tới mức không trả lời được thì dừng, không đổi gì, và mời kéo file vào để tự chọn. Mod giữ tên, chỗ và công tắc cũ. Nhận ra mod bằng file `xrr*.script`, không bằng tên.
+
+**Thứ tự:** GAMMA, rồi xrRazom, rồi app. Tác giả xrRazom dặn cập nhật GAMMA trước (thiếu thì game văng lúc tải), và cập nhật GAMMA có thể đổi file game nên phần xrRazom tính lại ngay trước khi lắp. GAMMA còn mod tải hụt thì vẫn đi tiếp; GAMMA lỗi hẳn hoặc bị dừng thì dừng cả chuỗi. App ở cuối vì phải đóng app.
+
+**GAMMA Launcher:** app đã kiểm đúng nguồn của nó (commit của ba kho và danh sách tải), nên không cần mở nó để cập nhật. Số bản của chính Launcher chỉ có trên trang GAMMA (nhãn `launcher-v8.6` trong README) và file chỉ phát qua Mega, Mediafire, Discord, không kèm mã kiểm. App so số đó với bản trong file exe; có bản mới thì báo và mở trang hướng dẫn, không tự tải.
+
+**App tự nâng:** bộ cài nằm ở `app/` trong repo chung (repo riêng tư vẫn lấy được bằng đăng nhập Git sẵn có). `app.json` ghi số bản, tên file, sha256, dung lượng, và có chữ ký minisign. App chỉ nhận khi chữ ký đúng với khóa công khai nằm sẵn trong app **và** số bản lớn hơn bản đang chạy, nên người ghi được vào repo không gửi được chương trình lạ, cũng không đưa được bản cũ trở lại. Khóa bí mật chỉ nằm trên máy anh Sơn, ngoài git.
+
 ## Còn lại
 
 - Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).
 - Kéo file từ Explorer vào cửa sổ bằng tay (mới giả lập sự kiện thả file).
 - Chạy một bản cập nhật GAMMA thật trên bản cài thật (hiện chưa có bản mới để chạy).
-- Cài GAMMA từ đầu trên máy trắng, kiểm co-op, app tự cập nhật.
+- Cài GAMMA từ đầu trên máy trắng, kiểm co-op.
+- Chạy thật bước app tự cài bản mới của chính nó (mới diễn tập với bộ cài giả).
 
 ## Quyết định
 

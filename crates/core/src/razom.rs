@@ -11,10 +11,12 @@ use crate::job::{Job, Tone};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use crate::journal::Move;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 const PROJECT: &str = "Riabkov/xray-monolith-xrRazom";
 /// The part of an archive that belongs in the game folder; the rest is a mod.
@@ -45,9 +47,9 @@ impl Razom {
 
 /// A file of a release, by its path in the game folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Piece {
-    path: String,
-    crc: u32,
+pub(crate) struct Piece {
+    pub(crate) path: String,
+    pub(crate) crc: u32,
     size: u64,
 }
 
@@ -77,11 +79,19 @@ pub struct Shop {
     api: String,
     files: String,
     dir: PathBuf,
+    /// The author's page, asked once.
+    page: OnceLock<Vec<Release>>,
 }
 
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    /// A build for trying out. It only joins the very same build.
+    #[serde(default)]
+    prerelease: bool,
+    /// As GitHub writes times, which sort as text.
+    #[serde(default)]
+    published_at: String,
     assets: Vec<Asset>,
 }
 #[derive(Deserialize)]
@@ -127,7 +137,7 @@ fn table(tail: &[u8], size: u64) -> Option<Vec<Piece>> {
     Some(found)
 }
 
-fn crc_of(path: &Path) -> Option<u32> {
+pub(crate) fn crc_of(path: &Path) -> Option<u32> {
     let mut file = fs::File::open(path).ok()?;
     let mut crc = crc32fast::Hasher::new();
     let mut buffer = vec![0u8; 1 << 18];
@@ -139,7 +149,7 @@ fn crc_of(path: &Path) -> Option<u32> {
     }
 }
 
-fn is_here(game: &Path, piece: &Piece) -> bool {
+pub(crate) fn is_here(game: &Path, piece: &Piece) -> bool {
     let path = game.join(&piece.path);
     fs::metadata(&path).is_ok_and(|m| m.len() == piece.size) && crc_of(&path) == Some(piece.crc)
 }
@@ -176,6 +186,7 @@ impl Shop {
             api: format!("https://api.github.com/repos/{PROJECT}"),
             files: format!("https://github.com/{PROJECT}/releases/download"),
             dir: inst.own_dir().join("sync/xrrazom"),
+            page: OnceLock::new(),
         }
     }
     /// Another place with releases, for tests.
@@ -189,15 +200,48 @@ impl Shop {
         format!("{}/{}/{}", self.files, razom.tag, razom.file)
     }
 
-    /// What a release puts into the game folder. `None`: packed in a way this app does not know.
-    fn pieces(&self, razom: &Razom) -> Result<Option<Vec<Piece>>> {
-        let kept = self.dir.join(format!("{}.json", razom.sha256));
+    fn page(&self) -> Result<&[Release]> {
+        if self.page.get().is_none() {
+            let text = crate::web::get(&format!("{}/releases?per_page=50", self.api), None)?;
+            let _ = self.page.set(serde_json::from_str(&text).explain("Trang của xrRazom trả lời không đọc được.")?);
+        }
+        Ok(self.page.get().map(Vec::as_slice).unwrap_or_default())
+    }
+
+    /// The newest release for everybody, when it is newer than the one here, and its day.
+    /// Days are compared and not names: builds for trying out have names without an order.
+    pub fn newer(&self, here: &Found) -> Result<Option<(Razom, String)>> {
+        let page = self.page()?;
+        let day = |r: &Release| r.published_at.get(..10).unwrap_or_default().to_string();
+        let newest = page.iter().filter(|r| !r.prerelease).filter_map(|r| Some((r, r.razom()?))).max_by(|a, b| a.0.published_at.cmp(&b.0.published_at));
+        let Some((release, razom)) = newest else { return Ok(None) };
+        if let Found::Release(here) = here {
+            // One the author has taken down can no longer be fetched by anybody else, so it counts as old.
+            let mine = page.iter().find(|r| r.razom().is_some_and(|r| r.sha256 == here.sha256));
+            if here.sha256 == razom.sha256 || mine.is_some_and(|m| m.published_at >= release.published_at) {
+                return Ok(None);
+            }
+        }
+        Ok(Some((razom, day(release))))
+    }
+
+    /// Every file in the archive of a release. `None`: packed in a way this app does not know.
+    pub(crate) fn all_pieces(&self, razom: &Razom) -> Result<Option<Vec<Piece>>> {
+        let kept = self.dir.join(format!("{}-all.json", razom.sha256));
         if let Some(pieces) = fs::read(&kept).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
             return Ok(Some(pieces));
         }
         let tail = crate::web::end_of(&self.address(razom), razom.size, TABLE)?;
-        let mut pieces = Vec::new();
         let Some(all) = table(&tail, razom.size) else { return Ok(None) };
+        let _ = fs::create_dir_all(&self.dir);
+        let _ = fs::write(kept, serde_json::to_vec(&all).unwrap_or_default());
+        Ok(Some(all))
+    }
+
+    /// What a release puts into the game folder.
+    fn pieces(&self, razom: &Razom) -> Result<Option<Vec<Piece>>> {
+        let Some(all) = self.all_pieces(razom)? else { return Ok(None) };
+        let mut pieces = Vec::new();
         for piece in all {
             let Some(path) = piece.path.strip_prefix(GAME_PART).filter(|p| !p.is_empty() && !p.ends_with('/')) else { continue };
             let exact = safe_path(path).is_some_and(|p| p.to_string_lossy().replace('\\', "/") == path);
@@ -207,12 +251,17 @@ impl Shop {
             }
             pieces.push(Piece { path: path.to_string(), ..piece });
         }
-        if !pieces.iter().any(is_program) {
-            return Ok(None);
-        }
+        Ok(pieces.iter().any(is_program).then_some(pieces))
+    }
+
+    /// The release found here last, if no program has changed since. Asks nobody.
+    pub fn known(&self, game: &Path) -> Option<Razom> {
+        let (state_then, razom): (String, Razom) = serde_json::from_slice(&fs::read(self.dir.join("here.json")).ok()?).ok()?;
+        (state_then == state(game)).then_some(razom)
+    }
+    fn remember(&self, game: &Path, razom: &Razom) {
         let _ = fs::create_dir_all(&self.dir);
-        let _ = fs::write(kept, serde_json::to_vec(&pieces).unwrap_or_default());
-        Ok(Some(pieces))
+        let _ = fs::write(self.dir.join("here.json"), serde_json::to_vec(&(state(game), Razom { app_id: None, ..razom.clone() })).unwrap_or_default());
     }
 
     /// Which release this PC plays with. `steam` is the number the app starts the game under.
@@ -221,22 +270,18 @@ impl Shop {
             return Ok(Found::None);
         }
         let with_id = |razom: Razom| Found::Release(Razom { app_id: app_id(game, steam), ..razom });
-        let (kept, state) = (self.dir.join("here.json"), state(game));
-        let known: Option<(String, Razom)> = fs::read(&kept).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        if let Some((_, razom)) = known.filter(|(s, _)| *s == state) {
+        if let Some(razom) = self.known(game) {
             return Ok(with_id(razom));
         }
         job.step("Xem bản xrRazom", 0, 0);
-        let releases = crate::web::get(&format!("{}/releases?per_page=50", self.api), None)?;
-        let releases: Vec<Release> = serde_json::from_str(&releases).explain("Trang của xrRazom trả lời không đọc được.")?;
-        for razom in releases.iter().filter_map(Release::razom) {
+        for razom in self.page()?.iter().filter_map(Release::razom) {
             job.check()?;
             // An old release packed another way is not the one here. Without an answer nothing is said.
             let Some(pieces) = self.pieces(&razom)? else { continue };
             let programs: Vec<&Piece> = pieces.iter().filter(|p| is_program(p)).collect();
             let sizes = programs.iter().all(|p| fs::metadata(game.join(&p.path)).is_ok_and(|m| m.len() == p.size));
             if sizes && programs.par_iter().all(|p| is_here(game, p)) {
-                let _ = fs::write(&kept, serde_json::to_vec(&(state, &razom)).unwrap_or_default());
+                self.remember(game, &razom);
                 return Ok(with_id(razom));
             }
         }
@@ -259,7 +304,9 @@ impl Shop {
         let razom = release.razom().filter(|r| r.tag == wanted.tag && r.file == wanted.file && r.sha256 == wanted.sha256).ok_or_else(refuse)?;
         let razom = Razom { app_id: wanted.app_id.clone(), ..razom };
         let pieces = self.pieces(&razom)?.ok_or_else(|| Error::new(format!("không đọc được danh sách file của bản {}.", razom.version())))?;
-        let put: Vec<Piece> = pieces.par_iter().filter(|p| !p.path.eq_ignore_ascii_case(APP_ID) && !is_here(game, p)).cloned().collect();
+        // The number is the player's own choice, once there is one.
+        let chosen = game.join(APP_ID).is_file();
+        let put: Vec<Piece> = pieces.par_iter().filter(|p| !(chosen && p.path.eq_ignore_ascii_case(APP_ID)) && !is_here(game, p)).cloned().collect();
 
         let (mut drop, mut old) = (Vec::new(), None);
         if !put.is_empty() {
@@ -279,36 +326,42 @@ impl Shop {
         if put.is_empty() && app_id.is_none() {
             return Ok(None);
         }
-        let download = if put.is_empty() || self.kept(&razom).is_file() { 0 } else { razom.size };
+        let download = if put.is_empty() { 0 } else { self.to_download(&razom) };
         Ok(Some(Change { files: put.len(), download, razom, put, drop, old, app_id }))
     }
 
     fn kept(&self, razom: &Razom) -> PathBuf {
-        self.dir.join(format!("{}.zip", razom.sha256))
+        self.dir.join(&razom.file)
+    }
+    /// What has to be downloaded to have the archive.
+    pub(crate) fn to_download(&self, razom: &Razom) -> u64 {
+        if self.kept(razom).is_file() { 0 } else { razom.size }
     }
 
     pub fn fetch(&self, change: &Change, job: &Job) -> Result<()> {
-        if change.put.is_empty() {
-            return Ok(());
-        }
-        let file = self.kept(&change.razom);
+        if change.put.is_empty() { Ok(()) } else { self.bring(&change.razom, job).map(|_| ()) }
+    }
+
+    /// The archive of a release, downloaded and proven to be the author's.
+    pub(crate) fn bring(&self, razom: &Razom, job: &Job) -> Result<PathBuf> {
+        let file = self.kept(razom);
         if !file.is_file() {
-            crate::package::check_room(&self.dir, change.razom.size)?;
-            job.step(&format!("Tải xrRazom {}", change.razom.version()), 0, 0);
-            crate::web::download(&self.address(&change.razom), &file, job)?;
+            crate::package::check_room(&self.dir, razom.size)?;
+            job.step(&format!("Tải xrRazom {}", razom.version()), 0, 0);
+            crate::web::download(&self.address(razom), &file, job)?;
         }
         job.step("Kiểm file vừa tải", 0, 0);
-        if sha256_of(&file, job)? != change.razom.sha256 {
+        if sha256_of(&file, job)? != razom.sha256 {
             let _ = fs::remove_file(&file);
-            return Err(Error::new("File xrRazom tải về không đúng bản của tác giả nên app đã bỏ. Hãy lấy list lại."));
+            return Err(Error::new("File xrRazom tải về không đúng bản của tác giả nên app đã bỏ. Hãy làm lại."));
         }
-        job.log(Tone::Output, format!("xrRazom {}: đúng mã sha256 của tác giả", change.razom.version()));
-        Ok(())
+        job.log(Tone::Output, format!("xrRazom {}: đúng mã sha256 của tác giả", razom.version()));
+        Ok(file)
     }
 
     /// Unpacks what is needed into `ready`, on the drive of the game. Gives back, by path in the
     /// game folder, the files made ready there and the ones to take away.
-    pub fn unpack(&self, change: &Change, inst: &Instance, ready: &Path, job: &Job) -> Result<(HashMap<String, PathBuf>, Vec<String>)> {
+    fn unpack(&self, change: &Change, inst: &Instance, ready: &Path, job: &Job) -> Result<(HashMap<String, PathBuf>, Vec<String>)> {
         let mut put = HashMap::new();
         fs::create_dir_all(ready).explain("Không tạo được thư mục tạm.")?;
         if !change.put.is_empty() {
@@ -336,13 +389,25 @@ impl Shop {
         Ok((put, change.drop.clone()))
     }
 
+    /// The same as steps of change number `id`. What was there goes aside on the drive of the game.
+    pub fn moves(&self, change: &Change, inst: &Instance, id: u64, ready: &Path, job: &Job) -> Result<Vec<Move>> {
+        let text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let (game, trash) = (&inst.game_dir, inst.game_dir.join(".aez/trash").join(id.to_string()));
+        let (put, drop) = self.unpack(change, inst, ready, job)?;
+        let old = drop.iter().chain(put.keys()).filter(|rel| game.join(rel).exists());
+        let mut moves: Vec<Move> = old.map(|rel| Move { from: text(&game.join(rel)), to: text(&trash.join(rel)) }).collect();
+        moves.extend(put.iter().map(|(rel, from)| Move { from: text(from), to: text(&game.join(rel)) }));
+        Ok(moves)
+    }
+
     /// The archive is only needed until its files are in place.
-    pub fn done(&self, change: &Change) {
-        let _ = fs::remove_file(self.kept(&change.razom));
+    pub fn done(&self, razom: &Razom, game: &Path) {
+        let _ = fs::remove_file(self.kept(razom));
+        self.remember(game, razom);
     }
 }
 
-fn sha256_of(path: &Path, job: &Job) -> Result<String> {
+pub(crate) fn sha256_of(path: &Path, job: &Job) -> Result<String> {
     let mut file = fs::File::open(path).explain("Không đọc được file vừa tải.")?;
     let mut sha = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];

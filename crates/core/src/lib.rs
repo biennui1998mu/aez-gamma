@@ -1,4 +1,5 @@
 //! The part of Anh Em Zone Launcher that knows nothing about windows and buttons.
+pub mod app;
 pub mod archive;
 pub mod art;
 pub mod error;
@@ -19,6 +20,7 @@ pub mod procs;
 pub mod razom;
 pub mod store;
 pub mod sync;
+pub mod upgrade;
 pub mod vfs;
 pub mod web;
 

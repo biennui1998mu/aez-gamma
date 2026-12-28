@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Along, EVERYTHING } from "./Along";
 import { Dialog } from "./Dialog";
-import type { Extras, GammaUpdate, Left, TakePreview } from "./types";
+import type { Extras, Left, TakePreview } from "./types";
 import { ago, bare, size } from "./words";
 
 /** A line that opens to show the names behind its number. */
-function Names(props: { children: ReactNode; names: string[] }) {
+export function Names(props: { children: ReactNode; names: string[] }) {
   if (!props.names.length) return null;
   return (
     <details className="names">
@@ -74,40 +74,10 @@ export function TakeDialog(props: { preview: TakePreview; before: Extras | null;
   );
 }
 
-export function UpdateDialog(props: { update: GammaUpdate; onClose: () => void; onUpdate: () => void; onAgain: () => void }) {
-  const { preview: p, reach } = props.update;
-  const blocked = reach === "closed";
-  if (p.nothing) {
-    return (
-      <Dialog title="GAMMA đã mới nhất" onClose={props.onClose} actions={<button className="main" onClick={props.onClose}>Xong</button>}>
-        <p>Bạn đang dùng bản {p.to || p.from}.</p>
-      </Dialog>
-    );
-  }
-  return (
-    <Dialog title={p.from === p.to ? "Sửa bản GAMMA đang cài" : "Cập nhật GAMMA"} onClose={props.onClose}
-      actions={<><button onClick={props.onClose}>Để sau</button>
-        {blocked ? <button className="main" onClick={props.onAgain}>Thử lại</button> : <button className="main" onClick={props.onUpdate}>Cập nhật</button>}</>}>
-      <p>{p.from === p.to ? `Bản ${p.to}.` : `Từ bản ${p.from} lên ${p.to}.`} Mod tự thêm và mod bạn bật tắt vẫn giữ nguyên. Cập nhật xong vẫn hoàn tác được.</p>
-      {blocked && <p className="notice bad">Mạng đang chặn ModDB, nơi để {p.fromModdb} file của bản này. Hãy bật VPN rồi bấm Thử lại.</p>}
-      {!blocked && p.fromModdb > 0 && <p className="notice">{p.fromModdb} file nằm trên ModDB. App sẽ mở cửa sổ ModDB và tải lần lượt từng file. Nếu trang hỏi có phải người không, hãy tích vào ô đó.</p>}
-      <div>
-        <Names names={p.newMods}>Thêm {p.newMods.length} mod</Names>
-        <Names names={p.changedMods}>Đổi bản mới cho {p.changedMods.length} mod</Names>
-        <Names names={p.mended}>Tải lại {p.mended.length} mod đang trống</Names>
-        {p.files > 0 && <p className="names-plain">Thay {p.files} file lẻ</p>}
-        <Names names={p.kept}>Giữ {p.kept.length} file bạn đã sửa</Names>
-        <Names names={p.replaced}>Thay {p.replaced.length} file bạn đã sửa bằng bản mới</Names>
-        <Names names={p.news}>Nhóm GAMMA ghi gì về bản này</Names>
-      </div>
-    </Dialog>
-  );
-}
-
 export function LeftDialog(props: { left: Left[]; onClose: () => void }) {
   return (
     <Dialog title={`Còn ${props.left.length} mod chưa cập nhật được`} onClose={props.onClose} actions={<button className="main" onClick={props.onClose}>Xong</button>}>
-      <p>Phần còn lại đã cập nhật xong. Bấm Cập nhật GAMMA lần nữa để thử lại các mod này.</p>
+      <p>Phần còn lại đã cập nhật xong. Bấm Cập nhật lần nữa để thử lại các mod này.</p>
       <ul className="plain">{props.left.map((l) => <li key={l.name}>{bare(l.name)}<p className="quiet">{l.why}</p></li>)}</ul>
     </Dialog>
   );

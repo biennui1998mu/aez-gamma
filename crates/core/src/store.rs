@@ -339,6 +339,11 @@ impl Store {
     /// Puts a finished mod folder in. An existing mod of that name keeps its place and its switch;
     /// a new one goes last, where it wins, and is switched on.
     pub fn put_in(&mut self, id: u64, name: &str) -> Result<()> {
+        self.put_in_with(id, name, vec![], None)
+    }
+
+    /// The same, together with other files as one change, called `label`.
+    pub fn put_in_with(&mut self, id: u64, name: &str, along: Vec<Move>, label: Option<String>) -> Result<()> {
         self.prepare()?;
         let ready = self.ready_dir(id);
         if !files::has_content(&ready) {
@@ -353,13 +358,24 @@ impl Store {
         }
         moves.push(Move { from: self.relative(&ready), to: format!("mods/{name}") });
         let word = if old { "Thay" } else { "Cài" };
-        let label = self.label(word, std::slice::from_ref(&name));
+        let label = label.unwrap_or_else(|| self.label(word, std::slice::from_ref(&name)));
+        moves.extend(along);
         self.change(id, label, moves, |list| {
             if list.get(&name).is_none() {
                 list.add_last(Entry::new(name.clone(), true));
             }
             Ok(())
         })
+    }
+
+    /// Whether a file of the game exists, in the words a FOMOD script uses.
+    pub fn file_state(&self) -> impl Fn(&str) -> &'static str {
+        let mut places = vec![self.inst.game_dir.clone()];
+        places.extend(self.active().iter().map(|n| self.inst.mod_dir(n)));
+        move |path| {
+            let safe = crate::archive::safe_path(path);
+            if safe.is_some_and(|p| places.iter().any(|dir| dir.join(&p).exists())) { "Active" } else { "Missing" }
+        }
     }
 
     /// The number of the change that undo would take back.

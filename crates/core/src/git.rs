@@ -319,12 +319,11 @@ impl Repo {
 
     /// Downloads blobs to `dir`, one file named after each fingerprint. What is there already from an
     /// earlier try stays. `wanted` comes with sizes.
-    pub fn download(&self, wanted: &[(String, u64)], dir: &Path, batch: u64, job: &Job) -> Result<()> {
+    pub fn download(&self, title: &str, wanted: &[(String, u64)], dir: &Path, batch: u64, job: &Job) -> Result<()> {
         fs::create_dir_all(dir).explain("Không tạo được thư mục tạm.")?;
         let total: u64 = wanted.iter().map(|(_, size)| size).sum();
         let missing: Vec<&(String, u64)> = wanted.iter().filter(|(sha, _)| !dir.join(sha).is_file()).collect();
         let mut done = total - missing.iter().map(|(_, size)| size).sum::<u64>();
-        let title = "Tải file mod";
         job.step(title, done, total);
         let batches = split(&missing, batch, |(_, size)| *size);
         let count = batches.len();

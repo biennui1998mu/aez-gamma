@@ -68,12 +68,14 @@ Bội số của 4. Lề cửa sổ 24, lề hộp thoại 24, giữa các khố
 | Việc dài | vạch kẻ `stripe` trên phần sơn đầy dần bằng màu `bone`, theo số thật; chưa biết tổng thì không vẽ |
 | Hàng của người chơi | cao 92: tên 15/600, dòng chữ phụ 13, dải mod cao 28, nút phụ "Lấy list" bên phải |
 | Nhật ký | chữ Cascadia Mono 13 (đây là chữ của chương trình, cần thẳng cột), nền `stripe`. Lệnh màu `bone`, lời chương trình `ash`, xong `#8fc7a6`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
-| Có bản mới | câu dưới trạng thái ở màn Chơi và nút phụ "Cập nhật GAMMA" cạnh nút Chơi, không bật hộp thoại |
+| Có bản mới | câu ở phần cảnh màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |
+| Chọn thứ cập nhật | một hộp thoại cho cả GAMMA, xrRazom và app: mỗi thứ một hàng công tắc (mẫu Phần đi kèm), dưới hàng là chi tiết mở ra được. Chỉ hiện thứ có bản mới; các thứ còn lại gom vào một dòng chữ phụ "… đã mới nhất". Thứ chưa cài (xrRazom) thì công tắc để tắt |
+| Phiên bản đang dùng | một hàng trong Cài đặt ghi cả ba bản, một nút "Kiểm tra" |
 | Phần đi kèm | hàng có công tắc, đúng mẫu công tắc trong Cài đặt: tên 15/600, dòng chữ phụ nói chuyện gì sẽ xảy ra. Dùng cả khi đẩy lên và khi lấy về; chỉ hiện phần thật sự có |
 | Báo kết quả | một dòng nổi ngay trên phần sơn, tự ẩn sau 6 giây, có nút Hoàn tác nếu lùi được |
 | Lỗi | cùng chỗ với báo kết quả, vạch trái `rust`, không tự ẩn |
 | Trống | một câu nói phải làm gì tiếp, không hình minh họa |
-| Hỏi lại | hộp thoại giữa màn, khi xóa hẳn, chơi khi có mod trống, và trước khi lấy list hoặc cập nhật GAMMA: nói rõ sẽ thêm, đổi, tắt gì và tải bao nhiêu |
+| Hỏi lại | hộp thoại giữa màn, khi xóa hẳn, chơi khi có mod trống, và trước khi lấy list hoặc cập nhật: nói rõ sẽ thêm, đổi, tắt gì và tải bao nhiêu |
 
 ## Chuyển động
 

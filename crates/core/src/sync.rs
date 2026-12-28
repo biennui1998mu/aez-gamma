@@ -308,6 +308,9 @@ impl Sync {
         self
     }
 
+    pub(crate) fn repo(&self) -> &Repo {
+        &self.repo
+    }
     pub fn person(&self, ask: bool, job: &Job) -> Result<Person> {
         self.repo.person(ask, job)
     }
@@ -850,7 +853,7 @@ impl Sync {
         wanted.extend(plan.saves.iter().filter(|_| along.saves).map(|(_, sha, size, _)| (sha.clone(), *size)));
         // Everything is on disk twice for a moment: packed and unpacked.
         need_room(&self.inst.own_dir(), wanted.values().sum::<u64>() + FETCH_SIZE)?;
-        self.repo.download(&wanted.into_iter().collect::<Vec<_>>(), &self.blobs(), FETCH_SIZE, job)?;
+        self.repo.download("Tải file mod", &wanted.into_iter().collect::<Vec<_>>(), &self.blobs(), FETCH_SIZE, job)?;
         match &plan.xrrazom {
             Some(change) if along.xrrazom => self.shop.fetch(change, job),
             _ => Ok(()),
@@ -892,7 +895,7 @@ impl Sync {
         }
         let _ = fs::remove_dir_all(&game_ready);
         if let Some(change) = programs {
-            self.shop.done(change);
+            self.shop.done(&change.razom, &self.inst.game_dir);
             crate::gamma::clear_shaders(&self.inst);
         }
         let _ = fs::remove_dir_all(self.blobs());
@@ -933,16 +936,8 @@ impl Sync {
             fs::create_dir_all(to.parent().expect("has a parent")).explain("Không tạo được thư mục tạm.")?;
             fs::copy(self.blobs().join(sha), to).map(|_| ()).explain("Không chép được file. Ổ đĩa có thể đã đầy.")
         };
-        let game = &self.inst.game_dir;
-        let game_trash = game.join(".aez/trash").join(id.to_string());
         if let Some(change) = plan.xrrazom.as_ref().filter(|_| along.xrrazom) {
-            let (put, drop) = self.shop.unpack(change, &self.inst, game_ready, job)?;
-            for rel in drop.iter().chain(put.keys()).filter(|rel| game.join(rel).exists()) {
-                moves.push(Move { from: text(&game.join(rel)), to: text(&game_trash.join(rel)) });
-            }
-            for (rel, from) in &put {
-                moves.push(Move { from: text(from), to: text(&game.join(rel)) });
-            }
+            moves.extend(self.shop.moves(change, &self.inst, id, game_ready, job)?);
         }
         if let Some((sha, _, to)) = plan.mcm.as_ref().filter(|_| along.mcm) {
             let inside = text(to.strip_prefix(&self.inst.root).unwrap_or(to));

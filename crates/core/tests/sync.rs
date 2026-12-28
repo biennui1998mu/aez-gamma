@@ -3,6 +3,9 @@ use aez_core::error::Result;
 use aez_core::extras::Extras;
 use aez_core::job::{Event, Job};
 use aez_core::sync::{Lines, Preview, Pushed, Sync};
+use aez_core::razom::Shop as Author;
+use aez_core::upgrade;
+use aez_core::app;
 use aez_core::{Instance, Store};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -408,7 +411,7 @@ impl Shop {
         use sha2::{Digest, Sha256};
         let tmp = tempfile::tempdir().unwrap();
         let mut all = Vec::new();
-        for (tag, files) in releases {
+        for (at, (tag, files)) in releases.iter().enumerate() {
             let dir = tmp.path().join(format!("{tag}-files"));
             for (path, text) in *files {
                 put(dir.join(path), text);
@@ -417,7 +420,9 @@ impl Shop {
             assert!(Command::new(seven_zip()).args(["a", "-bso0", "-bsp0"]).arg(tmp.path().join(&name)).arg(".").current_dir(&dir).status().unwrap().success());
             let bytes = fs::read(tmp.path().join(&name)).unwrap();
             let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-            let release = format!("{{\"tag_name\":\"{tag}\",\"assets\":[{{\"name\":\"big.zip\",\"size\":1}},{{\"name\":\"{name}\",\"size\":{},\"digest\":\"sha256:{sha}\"}}]}}", bytes.len());
+            // The newest comes first, as on the page. A build for trying out says so in its name.
+            let (day, trial) = (28 - at, tag.contains("dev"));
+            let release = format!("{{\"tag_name\":\"{tag}\",\"prerelease\":{trial},\"published_at\":\"2026-12-{day}T10:00:00Z\",\"assets\":[{{\"name\":\"big.zip\",\"size\":1}},{{\"name\":\"{name}\",\"size\":{},\"digest\":\"sha256:{sha}\"}}]}}", bytes.len());
             put(tmp.path().join(tag), &release);
             all.push(release);
         }
@@ -719,4 +724,274 @@ fn refuses_saves_with_other_names() {
         let mut b = Pc::new(server.0.path(), MINE, MINE_MODS);
         assert!(b.take_with(&me(), ALL).unwrap_err().message.contains("không hợp lệ"), "{bad}");
     }
+}
+
+// ------------------------------------------------------------------ newer versions
+
+/// The author's installer, shortened: the same questions in the same order.
+const ASKS: &str = r#"<config><moduleName>xrRazom Co-op</moduleName>
+<requiredInstallFiles><folder source="gamedata" destination="gamedata"/></requiredInstallFiles>
+<installSteps order="Explicit">
+<installStep name="Engine files"><optionalFileGroups order="Explicit"><group name="Copy both" type="SelectAny"><plugins order="Explicit">
+<plugin name="I've copied the bin folder / A"><description/><conditionFlags><flag name="bin">On</flag></conditionFlags><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+<plugin name="I've copied the gamedata folder / B"><description/><conditionFlags><flag name="data">On</flag></conditionFlags><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group></optionalFileGroups></installStep>
+<installStep name="Your install"><optionalFileGroups order="Explicit"><group name="What is this?" type="SelectExactlyOne"><plugins order="Explicit">
+<plugin name="Anomaly"><description/><conditionFlags><flag name="gamma">Off</flag></conditionFlags><typeDescriptor><type name="Recommended"/></typeDescriptor></plugin>
+<plugin name="G.A.M.M.A."><description/><conditionFlags><flag name="gamma">On</flag></conditionFlags><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+</plugins></group></optionalFileGroups></installStep>
+<installStep name="Grass"><visible><flagDependency flag="gamma" value="On"/></visible><optionalFileGroups order="Explicit"><group name="For GAMMA" type="SelectAny"><plugins order="Explicit">
+<plugin name="Grass fix for GAMMA"><description/><files><folder source="options\Grass\gamedata" destination="gamedata"/></files><typeDescriptor><type name="Recommended"/></typeDescriptor></plugin>
+</plugins></group></optionalFileGroups></installStep>
+</installSteps>
+<conditionalFileInstalls><patterns><pattern><dependencies><flagDependency flag="gamma" value="On"/></dependencies>
+<files><folder source="gamma\gamedata" destination="gamedata"/></files></pattern></patterns></conditionalFileInstalls></config>"#;
+const FULL_1: &[(&str, &str)] = &[(EXE, "exe one"), (NET, "net"), ("Anomaly/bin/old.dll", "old"), ("Anomaly/bin/steam_appid.txt", "111"), ("Anomaly/gamedata/shaders/a.ps", "shader"),
+    ("fomod/ModuleConfig.xml", ASKS), ("gamedata/scripts/xrr_a.script", "a one"), ("gamedata/scripts/xrr_b.script", "b"), ("gamedata/textures/t.dds", "t"),
+    ("gamma/gamedata/configs/guns.ltx", "guns one"), ("options/Grass/gamedata/shaders/grass.ps", "grass one")];
+const FULL_2: &[(&str, &str)] = &[(EXE, "exe two"), (NET, "net"), ("Anomaly/bin/steam_appid.txt", "111"), ("Anomaly/gamedata/shaders/a.ps", "shader two"),
+    ("fomod/ModuleConfig.xml", ASKS), ("gamedata/scripts/xrr_a.script", "a two"), ("gamedata/scripts/xrr_b.script", "b"), ("gamedata/scripts/xrr_c.script", "c"), ("gamedata/textures/t.dds", "t"),
+    ("gamma/gamedata/configs/guns.ltx", "guns two"), ("options/Grass/gamedata/shaders/grass.ps", "grass two")];
+/// The mod as the author's installer makes it for G.A.M.M.A.
+const MOD_1: &[(&str, &str)] = &[("gamedata/scripts/xrr_a.script", "a one"), ("gamedata/scripts/xrr_b.script", "b"), ("gamedata/textures/t.dds", "t"),
+    ("gamedata/configs/guns.ltx", "guns one"), ("gamedata/shaders/grass.ps", "grass one"), ("meta.ini", "[General]\nversion=1\ninstallationFile=old.zip\nnotes=mine\n")];
+const MOD_2: &[(&str, &str)] = &[("gamedata/scripts/xrr_a.script", "a two"), ("gamedata/scripts/xrr_b.script", "b"), ("gamedata/scripts/xrr_c.script", "c"), ("gamedata/textures/t.dds", "t"),
+    ("gamedata/configs/guns.ltx", "guns two"), ("gamedata/shaders/grass.ps", "grass two")];
+const COOP_LIST: &str = "+Patch\r\n+Co-op của tôi\r\n+Súng mới\r\n-Mods of Mod_separator\r\n+1- Guns - A\r\n+2- Sounds - B\r\n-GAMMA_separator\r\n";
+
+/// A PC with release 1 of xrRazom, its mod under a name of the player's own, and a mod over it.
+fn with_xrrazom(server: &Server, shop: &Shop) -> Pc {
+    let mut pc = Pc::new(server.0.path(), COOP_LIST, &[("Súng mới/gamedata/configs/gun.ltx", b"dame = 1"),
+        ("Patch/gamedata/scripts/xrr_a.script", b"patched"), ("Patch/gamedata/textures/t.dds", b"mine")]);
+    pc.shop = shop.address.clone();
+    by_hand(&pc, FULL_1, "480");
+    gamma_data(&pc);
+    lay_mod(&pc, "Co-op của tôi", MOD_1);
+    // The list was read before the mod was there.
+    pc.store = Store::open(pc.store.inst.clone()).unwrap().0;
+    pc
+}
+fn lay_mod(pc: &Pc, name: &str, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        put(pc.store.inst.mod_dir(name).join(path), text);
+    }
+}
+/// All files below a folder.
+fn all_in(dir: &Path) -> Vec<(String, String)> {
+    let mut all: Vec<_> = walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file())
+        .map(|e| (e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"), String::from_utf8_lossy(&fs::read(e.path()).unwrap()).into_owned())).collect();
+    all.sort();
+    all
+}
+impl Pc {
+    fn author(&self) -> Author {
+        Author::open(&self.store.inst).at(&self.shop)
+    }
+    fn look(&mut self) -> Result<upgrade::State> {
+        let author = self.author();
+        self.job(|store, _, job| upgrade::check(&author, &store.inst, Some("480"), job))
+    }
+    fn plan_upgrade(&mut self) -> Result<Option<upgrade::Plan>> {
+        let author = self.author();
+        self.job(|store, _, job| upgrade::plan(&author, &store.inst, &store.lines(), Some("480"), job))
+    }
+    fn upgrade(&mut self, plan: &upgrade::Plan) -> Result<()> {
+        let author = self.author();
+        self.job(|store, _, job| plan.apply(&author, store, job))
+    }
+    /// Everything an upgrade may touch.
+    fn state(&self) -> Vec<(String, String)> {
+        let mut all = all_in(&self.store.inst.mod_dir("Co-op của tôi"));
+        all.extend(all_in(&self.game("bin")));
+        all.extend(all_in(&self.game("gamedata")));
+        all.push(("list".into(), fs::read_to_string(self.store.inst.root.join("profiles/G.A.M.M.A/modlist.txt")).unwrap()));
+        all
+    }
+}
+
+#[test]
+fn xrrazom_goes_up_with_its_mod() {
+    let server = Server::new();
+    let shop = Shop::new(&[("v3-dev.abc", V1), ("v2", FULL_2), ("v1", FULL_1)]);
+    let mut pc = with_xrrazom(&server, &shop);
+    put(pc.store.inst.mod_dir("Co-op của tôi").join("gamedata/scripts/xrr_b.script"), "b, but mine");
+    put(pc.game("appdata/shaders_cache/r4/x"), "old");
+    let before = pc.state();
+
+    // The build for trying out is newer still, and not offered.
+    let state = pc.look().unwrap();
+    assert_eq!((state.here.as_deref(), state.own_build, state.new.as_deref()), (Some("1"), false, Some("2")));
+    let plan = pc.plan_upgrade().unwrap().unwrap();
+    let p = &plan.preview;
+    assert_eq!((p.version.as_str(), p.day.as_str(), p.old.as_deref(), p.mod_name.as_str()), ("2", "2026-12-27", Some("1"), "Co-op của tôi"));
+    assert_eq!((p.fresh, p.own_build, p.edited.clone()), (false, false, vec!["gamedata/scripts/xrr_b.script".to_string()]));
+    // The picture is the same in both releases, so the patch for it still fits.
+    assert_eq!(p.over, vec![upgrade::Over { name: "Patch".into(), files: vec!["gamedata/scripts/xrr_a.script".into()] }]);
+    assert_eq!(shop.downloads(), 0);
+    assert!(p.bytes > 0);
+    assert_eq!(pc.state(), before);
+
+    pc.upgrade(&plan).unwrap();
+    assert_eq!(shop.downloads(), 1);
+    let mut files = all_in(&pc.store.inst.mod_dir("Co-op của tôi"));
+    let meta = files.iter().position(|(p, _)| p == "meta.ini").map(|at| files.remove(at).1).unwrap();
+    let mut wanted: Vec<_> = MOD_2.iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
+    wanted.sort();
+    files.retain(|(p, _)| p.starts_with("gamedata/"));
+    assert_eq!(files, wanted);
+    assert_eq!(meta, "[General]\r\nversion=2\r\ninstallationFile=xrRazom-v2-Slim.zip\r\nnotes=mine\r\n");
+    assert_eq!(text(pc.game("bin/AnomalyDX11.exe")).as_deref(), Some("exe two"));
+    assert_eq!(text(pc.game("gamedata/shaders/a.ps")).as_deref(), Some("shader two"));
+    assert!(!pc.game("bin/old.dll").exists());
+    assert_eq!(text(pc.game("bin/steam_appid.txt")).as_deref(), Some("480"));
+    assert!(!pc.game("appdata/shaders_cache/r4/x").exists());
+    assert_eq!(pc.state().last(), before.last(), "the list stays");
+    // Nothing is left behind, and nothing is newer now.
+    assert!(!pc.game(".aez/ready").read_dir().is_ok_and(|mut d| d.next().is_some()));
+    assert!(!pc.store.inst.own_dir().join("sync/xrrazom/xrRazom-v2-Slim.zip").exists());
+    let state = pc.look().unwrap();
+    assert_eq!((state.here.as_deref(), state.new), (Some("2"), None));
+    assert!(pc.plan_upgrade().unwrap().is_none());
+
+    // One step back brings back both parts, and one forward again.
+    let after = pc.state();
+    assert!(pc.store.undo_label().unwrap().starts_with(upgrade::UPGRADE_LABEL));
+    pc.store.undo().unwrap();
+    assert_eq!(pc.state(), before);
+    assert_eq!(pc.look().unwrap().new.as_deref(), Some("2"));
+    pc.store.redo().unwrap();
+    assert_eq!(pc.state(), after);
+}
+
+#[test]
+fn only_a_newer_release_for_everybody_is_offered() {
+    let server = Server::new();
+    // Somebody on a build that came out after the last release is not sent back.
+    let shop = Shop::new(&[("v3-dev.abc", FULL_1), ("v2", FULL_2)]);
+    let mut pc = with_xrrazom(&server, &shop);
+    let state = pc.look().unwrap();
+    assert_eq!((state.here.as_deref(), state.new), (Some("3-dev.abc"), None));
+    assert!(pc.plan_upgrade().unwrap().is_none());
+
+    // His own build: quiet, until he asks.
+    let shop = Shop::new(&[("v2", FULL_2)]);
+    let mut pc = with_xrrazom(&server, &shop);
+    let state = pc.look().unwrap();
+    assert_eq!((state.here, state.own_build, state.new), (None, true, None));
+    assert!(pc.plan_upgrade().unwrap().unwrap().preview.own_build);
+
+    // The programs are there already, the mod was forgotten.
+    let shop = Shop::new(&[("v2", FULL_2), ("v1", FULL_1)]);
+    let mut pc = with_xrrazom(&server, &shop);
+    fs::remove_file(pc.game("bin/old.dll")).unwrap();
+    by_hand(&pc, FULL_2, "480");
+    assert_eq!(pc.look().unwrap().new, None);
+    let plan = pc.plan_upgrade().unwrap().unwrap();
+    assert_eq!((plan.preview.version.as_str(), plan.preview.files), ("2", 0));
+    pc.upgrade(&plan).unwrap();
+    assert_eq!(text(pc.store.inst.mod_dir("Co-op của tôi").join("gamedata/scripts/xrr_a.script")).as_deref(), Some("a two"));
+    assert!(pc.plan_upgrade().unwrap().is_none());
+
+    // Nobody answers: an error, and not "nothing new".
+    let mut pc = with_xrrazom(&server, &shop);
+    pc.shop = "http://127.0.0.1:9".into();
+    assert!(pc.look().is_err() && pc.plan_upgrade().is_err());
+}
+
+#[test]
+fn xrrazom_can_be_put_in_for_the_first_time() {
+    let server = Server::new();
+    let shop = Shop::new(&[("v2", FULL_2)]);
+    let mut pc = Pc::new(server.0.path(), MINE, MINE_MODS);
+    pc.shop = shop.address.clone();
+    gamma_data(&pc);
+    put(pc.game("bin/AnomalyDX11.exe"), "the game's own");
+    let state = pc.look().unwrap();
+    assert_eq!((state.here, state.own_build, state.new), (None, false, None));
+    let plan = pc.plan_upgrade().unwrap().unwrap();
+    assert_eq!((plan.preview.fresh, plan.preview.mod_name.as_str()), (true, "xrRazom Co-op"));
+    pc.upgrade(&plan).unwrap();
+    // It wins over everything, and is on.
+    let last = pc.store.lines().pop().unwrap();
+    assert_eq!((last.name.as_str(), last.on), ("xrRazom Co-op", true));
+    assert_eq!(text(pc.game("bin/AnomalyDX11.exe")).as_deref(), Some("exe two"));
+    // Without a number the game would not find Steam.
+    assert_eq!(text(pc.game("bin/steam_appid.txt")).as_deref(), Some("111"));
+    pc.store.undo().unwrap();
+    assert_eq!(text(pc.game("bin/AnomalyDX11.exe")).as_deref(), Some("the game's own"));
+    assert!(!pc.store.inst.mod_dir("xrRazom Co-op").exists() && !pc.game("bin/steam_appid.txt").exists());
+}
+
+#[test]
+fn an_installer_nobody_knows_changes_nothing() {
+    let server = Server::new();
+    let other = ASKS.replace("<folder source=\"gamma\\gamedata\" destination=\"gamedata\"/>", "<folder source=\"gamma\\gamedata\" destination=\"elsewhere\"/>");
+    let files: Vec<(&str, &str)> = FULL_2.iter().map(|&(p, t)| (p, if p.starts_with("fomod/") { other.as_str() } else { t })).collect();
+    let none: Vec<(&str, &str)> = FULL_2.iter().filter(|(p, _)| !p.starts_with("fomod/")).copied().collect();
+    for files in [files, none] {
+        let shop = Shop::new(&[("v2", &files), ("v1", FULL_1)]);
+        let mut pc = with_xrrazom(&server, &shop);
+        let before = pc.state();
+        let plan = pc.plan_upgrade().unwrap().unwrap();
+        let error = pc.upgrade(&plan).unwrap_err();
+        assert!(error.message.contains("kéo vào app"), "{}", error.message);
+        assert_eq!(pc.state(), before);
+        assert_eq!(pc.store.undo_label(), None);
+    }
+}
+
+/// Puts a version of the app into the repository, signed with `key`.
+fn publish(server: &Server, key: &minisign::SecretKey, version: &str, setup: &[u8], claimed: &[u8]) {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let sha: String = Sha256::digest(claimed).iter().map(|b| format!("{b:02x}")).collect();
+    let about = format!("{{\"version\":\"{version}\",\"file\":\"aez-{version}.exe\",\"sha256\":\"{sha}\",\"size\":{},\"notes\":[\"Mới\"]}}", claimed.len());
+    let signature = minisign::sign(None, key, about.as_bytes(), None, None).unwrap().into_string();
+    let tmp = tempfile::tempdir().unwrap();
+    git(tmp.path(), &["clone", "-q", "-b", "main", &server.0.path().to_string_lossy(), "x"]);
+    let clone = tmp.path().join("x");
+    put(clone.join("app/app.json"), about);
+    put(clone.join("app/app.json.sig"), base64::engine::general_purpose::STANDARD.encode(signature));
+    put(clone.join(format!("app/aez-{version}.exe")), setup);
+    git(&clone, &["add", "-A"]);
+    git(&clone, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", version]);
+    git(&clone, &["push", "-q", "origin", "HEAD:main"]);
+}
+
+#[test]
+fn the_app_only_takes_what_its_maker_signed() {
+    use base64::Engine;
+    let server = Server::new();
+    let minisign::KeyPair { pk, sk } = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let key = base64::engine::general_purpose::STANDARD.encode(pk.to_box().unwrap().to_string());
+    let mut pc = Pc::new(server.0.path(), MINE, MINE_MODS);
+    // Nobody has put an app there yet; then a list, which must live beside it.
+    let ask = |pc: &mut Pc, here: &str| pc.job(|_, sync, job| app::check(sync, &key, here, job));
+    assert!(ask(&mut pc, "0.4.0").unwrap().is_none());
+    pc.push().unwrap();
+    assert!(ask(&mut pc, "0.4.0").unwrap().is_none());
+
+    publish(&server, &sk, "0.10.0", b"setup", b"setup");
+    let offer = ask(&mut pc, "0.9.9").unwrap().unwrap();
+    assert_eq!((offer.version.as_str(), offer.notes.len()), ("0.10.0", 1));
+    let setup = pc.job(|store, sync, job| app::fetch(sync, &store.inst, &offer, job)).unwrap();
+    assert_eq!(fs::read(setup).unwrap(), b"setup");
+    // The same or an older one is not news, however well it is signed.
+    assert!(ask(&mut pc, "0.10.0").unwrap().is_none() && ask(&mut pc, "1.0.0").unwrap().is_none());
+
+    // The installer was swapped for another.
+    publish(&server, &sk, "0.11.0", b"evil!", b"setup");
+    let offer = ask(&mut pc, "0.10.0").unwrap().unwrap();
+    assert!(pc.job(|store, sync, job| app::fetch(sync, &store.inst, &offer, job)).is_err());
+    assert!(!pc.store.inst.own_dir().join("app").exists());
+
+    // Somebody else's key.
+    let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap().sk;
+    publish(&server, &other, "0.12.0", b"evil!", b"evil!");
+    assert!(ask(&mut pc, "0.10.0").is_err());
+
+    // A list pushed afterwards leaves the folder of the app alone.
+    fs::write(pc.store.inst.mod_dir("Súng mới").join("gamedata/configs/gun.ltx"), "dame = 5").unwrap();
+    pc.push().unwrap();
+    assert!(git(server.0.path(), &["ls-tree", "-r", "--name-only", "main"]).contains("app/app.json.sig"));
 }

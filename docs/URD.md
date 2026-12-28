@@ -25,6 +25,12 @@ Bổ sung 27/12/2026:
 
 > hỗ trợ File chạy (.exe) của xrRazom, save và cài đặt MCM được đồng bộ
 
+Bổ sung 28/12/2026:
+
+> bộ cài cần tích hợp khả năng check + nâng cấp version của xrRazom,... các kiểu luôn
+
+> "G:\GAMMA\.Grok's Modpack Installer\G.A.M.M.A. Launcher.exe" cái này cũng có check update, tích hợp luôn
+
 ## Phạm vi
 
 **Có:** cài mới từ đầu; nhận bản cài có sẵn; một nút Chơi; danh sách mod (bật/tắt, kéo sắp xếp, nhóm, tìm, hoàn tác); kéo thả file zip/7z/rar để cài, có FOMOD; cập nhật GAMMA; kiểm và sửa mod thiếu/hỏng; đồng bộ list, file mod tự thêm, bản xrRazom, save và cài đặt MCM qua repo GitHub của nhóm; kiểm co-op; bộ cài `.exe`.
@@ -46,6 +52,9 @@ Bổ sung 27/12/2026:
 11. Bấm Lấy list của một người: xem trước sẽ thêm, đổi, tắt gì; xong thì danh sách giống máy người đó; hoàn tác được.
 12. GAMMA có bản mới thì app báo ở màn Chơi, cập nhật tại chỗ, thấy được lệnh và tiến độ, có nút Dừng.
 13. Đẩy và lấy list kèm xrRazom, cài đặt MCM, save; mỗi phần bật tắt riêng. Lấy xong thì `bin/` giống máy người đẩy từng byte, MCM giống máy người đẩy, save của người lấy còn nguyên. Hoàn tác trả lại exe và MCM cũ.
+
+14. Có bản mới của GAMMA, xrRazom hoặc app thì màn Chơi có nút cập nhật; một hộp thoại chọn từng thứ. Nâng xrRazom xong thì file game và mod đều giống gói của tác giả từng byte, mod tự thêm và save còn nguyên, hoàn tác trả lại bản cũ.
+15. Bộ cài app trong repo bị sửa, thiếu chữ ký, hoặc là bản cũ hơn thì app không nhận.
 
 ## Câu hỏi còn mở
 

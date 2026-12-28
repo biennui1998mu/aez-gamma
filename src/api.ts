@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Conflicts, Extras, Finding, GameEvent, GammaUpdate, JobEvent, Left, PackageView, People, Problem, Pushed, Snapshot, Start, TakePreview } from "./types";
+import type { Conflicts, Extras, Finding, GameEvent, JobEvent, News, PackageView, People, Problem, Pushed, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
 
 export type DropEvent = { kind: "over" } | { kind: "leave" } | { kind: "drop"; paths: string[] };
 
@@ -39,9 +39,10 @@ export interface Api {
   push(dropGone: boolean, along: Extras): Promise<Pushed>;
   planList(name: string): Promise<TakePreview>;
   takeList(along: Extras): Promise<{ snapshot: Snapshot; undoable: boolean }>;
-  gammaCheck(): Promise<boolean>;
-  planGamma(): Promise<GammaUpdate>;
-  updateGamma(): Promise<{ snapshot: Snapshot; left: Left[] }>;
+  checkUpdates(): Promise<News>;
+  planUpdates(): Promise<Updates>;
+  update(wanted: Wanted): Promise<Updated>;
+  openLauncherPage(): Promise<void>;
   stopJob(): Promise<void>;
   onJob(tell: (event: JobEvent) => void): () => void;
   onDrop(tell: (event: DropEvent) => void): () => void;
@@ -86,9 +87,10 @@ const real: Api = {
   push: (dropGone, along) => invoke("sync_push", { dropGone, along }),
   planList: (name) => invoke("sync_plan", { name }),
   takeList: (along) => invoke("sync_take", { along }),
-  gammaCheck: () => invoke("gamma_check"),
-  planGamma: () => invoke("gamma_plan"),
-  updateGamma: () => invoke("gamma_update"),
+  checkUpdates: () => invoke("updates_check"),
+  planUpdates: () => invoke("updates_plan"),
+  update: (wanted) => invoke("updates_run", { wanted }),
+  openLauncherPage: () => invoke("open_launcher_page"),
   stopJob: () => invoke("stop_job"),
   onJob: (tell) => later(listen<JobEvent>("job", (e) => tell(e.payload))),
   onDrop: (tell) =>

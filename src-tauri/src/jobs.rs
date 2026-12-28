@@ -1,14 +1,15 @@
-//! The long work: sharing lists over GitHub and updating G.A.M.M.A. Everything it does is shown in
+//! The long work: sharing lists over GitHub, and bringing G.A.M.M.A., xrRazom and the app up to date. Everything it does is shown in
 //! the window as it happens, and can be stopped.
-use crate::{moddb, steam_id, save_settings, snapshot, work, App, Settings, Snapshot};
+use crate::{moddb, steam_id, save_settings, snapshot, work, App, Settings, Snapshot, VERSION};
 use aez_core::extras::Extras;
 use aez_core::gamma::{self, Left};
 use aez_core::git::github_name;
 use aez_core::job::{Event, Job, Tone};
+use aez_core::razom::Shop;
 use aez_core::sync::{self, Lines, Player, Pushed, Sync, DEFAULT_REPO};
 use aez_core::web::Reach;
-use aez_core::{art, Error, Instance, Result};
-use serde::Serialize;
+use aez_core::{app, art, upgrade, Error, Instance, Result};
+use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -22,6 +23,7 @@ pub struct Jobs {
     repo: Mutex<()>,
     list: Mutex<Option<sync::Plan>>,
     update: Mutex<Option<gamma::Plan>>,
+    app: Mutex<Option<app::Offer>>,
 }
 
 fn hold<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -271,68 +273,227 @@ pub async fn sync_take(app: AppHandle, along: Extras) -> Result<Taken> {
     .await
 }
 
-// ------------------------------------------------------------------ G.A.M.M.A.
+// ------------------------------------------------------------------ newer versions
 
-/// Whether a newer G.A.M.M.A. is out. Asked quietly after the start.
+/// Everything that has versions, as a quiet look after the start finds it. What could not be asked
+/// is left out: nobody wants to hear about it before he asked.
+#[derive(Serialize)]
+pub struct News {
+    gamma: Option<bool>,
+    xrrazom: Option<upgrade::State>,
+    app: Option<String>,
+    launcher: Option<gamma::Launcher>,
+}
+
 #[tauri::command]
-pub async fn gamma_check(app: AppHandle) -> Result<bool> {
+pub async fn updates_check(app: AppHandle) -> Result<News> {
     work(app, |_, state| {
-        let inst = state.lock().store()?.inst.clone();
-        briefly(|job| gamma::check(&inst, &list_address(state), job))
+        let (inst, steam) = {
+            let mut inner = state.lock();
+            let inst = inner.store()?.inst.clone();
+            let steam = steam_id(&inner.settings, &inst);
+            (inst, steam)
+        };
+        let inst = &inst;
+        Ok(std::thread::scope(|scope| {
+            let gamma = scope.spawn(|| briefly(|job| gamma::check(inst, &list_address(state), job)).ok());
+            let xrrazom = scope.spawn(|| briefly(|job| upgrade::check(&Shop::open(inst), inst, steam.as_deref(), job)).ok());
+            let launcher = scope.spawn(|| gamma::launcher(inst, gamma::LAUNCHER_PAGE).ok().flatten());
+            let app = scope.spawn(|| {
+                let _one = hold(&state.jobs.repo);
+                briefly(|job| app::check(&Sync::open(inst, &address(state))?, app::KEY, VERSION, job)).ok().flatten()
+            });
+            News {
+                gamma: gamma.join().ok().flatten(),
+                xrrazom: xrrazom.join().ok().flatten(),
+                app: app.join().ok().flatten().map(|o| o.version),
+                launcher: launcher.join().ok().flatten(),
+            }
+        }))
     })
     .await
 }
 
 #[derive(Serialize)]
-pub struct Update {
+pub struct GammaUpdate {
     preview: gamma::Preview,
     /// How ModDB can be reached, when files have to come from there.
     reach: Option<Reach>,
 }
 
+/// What went wrong with one of them. The others go on.
+#[derive(Serialize)]
+pub struct Trouble {
+    what: &'static str,
+    error: Error,
+}
+
+/// Everything there is a newer version of, in full.
+#[derive(Serialize)]
+pub struct Updates {
+    gamma: Option<GammaUpdate>,
+    xrrazom: Option<upgrade::Preview>,
+    app: Option<app::Offer>,
+    launcher: Option<gamma::Launcher>,
+    troubles: Vec<Trouble>,
+}
+
+const GAMMA: &str = "gamma";
+const XRRAZOM: &str = "xrrazom";
+const APP: &str = "app";
+
 #[tauri::command]
-pub async fn gamma_plan(app: AppHandle) -> Result<Update> {
+pub async fn updates_plan(app: AppHandle) -> Result<Updates> {
     long(app, |_, state, inst, job| {
-        let (lines, broken) = {
+        let (lines, own, broken, steam) = {
             let mut inner = state.lock();
+            let steam = steam_id(&inner.settings, inst);
             let store = inner.store()?;
-            (Lines::of(store), store.broken())
+            (store.lines(), Lines::of(store), store.broken(), steam)
         };
-        let plan = gamma::plan(&lines, inst, &broken, &list_address(state), job)?;
-        let preview = plan.preview.clone();
-        let reach = plan.needs_moddb().then(moddb::reach);
-        *hold(&state.jobs.update) = Some(plan);
-        Ok(Update { preview, reach })
+        let mut troubles = Vec::new();
+        let mut note = |what, error| troubles.push(Trouble { what, error });
+
+        *hold(&state.jobs.update) = None;
+        let gamma = match gamma::plan(&own, inst, &broken, &list_address(state), job) {
+            Ok(plan) if plan.preview.nothing => None,
+            Ok(plan) => {
+                let update = GammaUpdate { preview: plan.preview.clone(), reach: plan.needs_moddb().then(moddb::reach) };
+                *hold(&state.jobs.update) = Some(plan);
+                Some(update)
+            }
+            Err(error) => { job.check()?; note(GAMMA, error); None }
+        };
+        let xrrazom = match upgrade::plan(&Shop::open(inst), inst, &lines, steam.as_deref(), job) {
+            Ok(plan) => plan.map(|p| p.preview),
+            Err(error) => { job.check()?; note(XRRAZOM, error); None }
+        };
+        let offer = {
+            let _one = hold(&state.jobs.repo);
+            Sync::open(inst, &address(state)).and_then(|sync| app::check(&sync, app::KEY, VERSION, job))
+        };
+        let offer = match offer {
+            Ok(offer) => offer,
+            Err(error) => { job.check()?; note(APP, error); None }
+        };
+        *hold(&state.jobs.app) = offer.clone();
+        // Only a word on the side, so not worth a complaint.
+        let launcher = gamma::launcher(inst, gamma::LAUNCHER_PAGE).ok().flatten();
+        Ok(Updates { gamma, xrrazom, app: offer, launcher, troubles })
     })
     .await
+}
+
+#[derive(Clone, Copy, Deserialize)]
+pub struct Wanted {
+    gamma: bool,
+    xrrazom: bool,
+    app: bool,
 }
 
 #[derive(Serialize)]
 pub struct Updated {
     snapshot: Snapshot,
+    /// What is newer now, in the order it was done.
+    done: Vec<&'static str>,
+    /// Mods of G.A.M.M.A. that could not be downloaded.
     left: Vec<Left>,
+    /// Where it ended early. What is in `done` stays done.
+    failed: Option<Trouble>,
 }
 
-#[tauri::command]
-pub async fn gamma_update(app: AppHandle) -> Result<Updated> {
-    long(app, |app, state, inst, job| {
-        let mut slot = hold(&state.jobs.update);
-        let plan = slot.as_mut().ok_or_else(|| Error::new("Hãy bấm Cập nhật GAMMA lại."))?;
-        let reach = if plan.needs_moddb() { moddb::reach() } else { Reach::Open };
-        if reach == Reach::Closed {
-            return Err(Error::new("Mạng đang chặn ModDB. Hãy bật VPN rồi bấm Cập nhật lại."));
-        }
-        {
-            let browser = moddb::Browser::new(app, reach);
-            plan.fetch(inst, &|row, folder| browser.get(row, folder, job), job)?;
-        }
+fn update_gamma(app: &AppHandle, state: &App, inst: &Instance, job: &Job) -> Result<Vec<Left>> {
+    let mut slot = hold(&state.jobs.update);
+    let plan = slot.as_mut().ok_or_else(|| Error::new("Hãy bấm Kiểm tra bản mới lại."))?;
+    let reach = if plan.needs_moddb() { moddb::reach() } else { Reach::Open };
+    if reach == Reach::Closed {
+        return Err(Error::new("Mạng đang chặn ModDB. Hãy bật VPN rồi bấm Cập nhật lại."));
+    }
+    {
+        let browser = moddb::Browser::new(app, reach);
+        plan.fetch(inst, &|row, folder| browser.get(row, folder, job), job)?;
+    }
+    let mut inner = state.lock();
+    may_change(&inner)?;
+    inner.conflicts = None;
+    let left = plan.apply(inner.store()?, job)?;
+    *slot = None;
+    inner.gamma = gamma::state_name(inst);
+    Ok(left)
+}
+
+/// Looked at anew: G.A.M.M.A. may just have changed files of the game.
+fn update_xrrazom(state: &App, inst: &Instance, job: &Job) -> Result<()> {
+    let (lines, steam) = {
         let mut inner = state.lock();
-        may_change(&inner)?;
-        inner.conflicts = None;
-        let left = plan.apply(inner.store()?, job)?;
-        *slot = None;
-        inner.gamma = gamma::state_name(inst);
-        Ok(Updated { snapshot: snapshot(&inner), left })
+        let steam = steam_id(&inner.settings, inst);
+        (inner.store()?.lines(), steam)
+    };
+    let shop = Shop::open(inst);
+    let Some(plan) = upgrade::plan(&shop, inst, &lines, steam.as_deref(), job)? else { return Ok(()) };
+    plan.fetch(&shop, job)?;
+    let mut inner = state.lock();
+    may_change(&inner)?;
+    inner.conflicts = None;
+    plan.apply(&shop, inner.store()?, job)
+}
+
+/// Starts the installer of the new version. It opens the app again when it is done.
+fn update_app(app: &AppHandle, state: &App, inst: &Instance, job: &Job) -> Result<()> {
+    let offer = hold(&state.jobs.app).clone().ok_or_else(|| Error::new("Hãy bấm Kiểm tra bản mới lại."))?;
+    let setup = {
+        let _one = hold(&state.jobs.repo);
+        app::fetch(&Sync::open(inst, &address(state))?, inst, &offer, job)?
+    };
+    may_change(&state.lock())?;
+    job.say("Đóng app để cài bản mới. App tự mở lại sau vài giây.");
+    // The same words Tauri's own updater uses: a small window with a bar, no questions, start again.
+    std::process::Command::new(&setup).args(["/P", "/R", "/UPDATE"]).spawn()
+        .map_err(|e| Error::with("Không mở được bộ cài. Phần mềm diệt virus có thể đã chặn.", e))?;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        app.exit(0);
+    });
+    Ok(())
+}
+
+/// Brings up to date what the player chose. G.A.M.M.A. goes first, as the author of xrRazom asks,
+/// and the app last, because it has to close for that.
+#[tauri::command]
+pub async fn updates_run(app: AppHandle, wanted: Wanted) -> Result<Updated> {
+    long(app, move |app, state, inst, job| {
+        let (mut done, mut left, mut failed) = (Vec::new(), Vec::new(), None);
+        for (what, on) in [(GAMMA, wanted.gamma), (XRRAZOM, wanted.xrrazom), (APP, wanted.app)] {
+            if !on {
+                continue;
+            }
+            let result = job.check().and_then(|()| match what {
+                GAMMA => update_gamma(app, state, inst, job).map(|l| left = l),
+                XRRAZOM => update_xrrazom(state, inst, job),
+                _ => update_app(app, state, inst, job),
+            });
+            match result {
+                Ok(()) => done.push(what),
+                // With nothing changed it is a plain failure.
+                Err(error) if done.is_empty() => return Err(error),
+                Err(error) => {
+                    job.log(Tone::Bad, error.to_string());
+                    failed = Some(Trouble { what, error });
+                    break;
+                }
+            }
+        }
+        Ok(Updated { snapshot: snapshot(&state.lock()), done, left, failed })
+    })
+    .await
+}
+
+/// The G.A.M.M.A. Launcher only comes from places a program should not fetch programs from.
+#[tauri::command]
+pub async fn open_launcher_page(app: AppHandle) -> Result<()> {
+    work(app, |app, _| {
+        app.opener().open_url("https://github.com/Grokitach/Stalker_GAMMA/wiki/Installing-GAMMA", None::<&str>).map_err(|e| Error::with("Không mở được trình duyệt.", e))
     })
     .await
 }

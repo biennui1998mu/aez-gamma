@@ -9,7 +9,10 @@ export interface Line {
 }
 
 export interface Snapshot {
-  install: { root: string; gameDir: string; version: string | null; gamma: string } | null;
+  /** The version of this app. */
+  app: string;
+  /** `xrrazom`: as far as it is known without asking the author's page. */
+  install: { root: string; gameDir: string; version: string | null; gamma: string; xrrazom: string | null } | null;
   /** Lowest priority first; a mod further down wins. */
   lines: Line[];
   undo: string | null;
@@ -179,6 +182,53 @@ export interface GammaPreview {
 export interface GammaUpdate {
   preview: GammaPreview;
   reach: "open" | "open_with_other_names" | "closed" | null;
+}
+/** Null: could not be asked. */
+export interface News {
+  gamma: boolean | null;
+  xrrazom: { here: string | null; ownBuild: boolean; new: string | null } | null;
+  app: string | null;
+  launcher: Launcher | null;
+}
+export interface Launcher {
+  here: string;
+  new: string | null;
+}
+export interface Wanted {
+  gamma: boolean;
+  xrrazom: boolean;
+  app: boolean;
+}
+export interface Trouble {
+  what: keyof Wanted;
+  error: Problem;
+}
+export interface XrrazomPreview {
+  version: string;
+  /** As `2026-12-26`. */
+  day: string;
+  old: string | null;
+  ownBuild: boolean;
+  fresh: boolean;
+  files: number;
+  modName: string;
+  bytes: number;
+  edited: string[];
+  over: { name: string; files: string[] }[];
+}
+/** Null: nothing newer, or there is a trouble with it. */
+export interface Updates {
+  gamma: GammaUpdate | null;
+  xrrazom: XrrazomPreview | null;
+  app: { version: string; size: number; notes: string[] } | null;
+  launcher: Launcher | null;
+  troubles: Trouble[];
+}
+export interface Updated {
+  snapshot: Snapshot;
+  done: (keyof Wanted)[];
+  left: Left[];
+  failed: Trouble | null;
 }
 export interface Left {
   name: string;

@@ -80,10 +80,31 @@ pub fn new_meta(archive: &str, version: Option<&str>) -> String {
             c.encode_utf16(&mut units).iter().map(|u| format!("\\x{u:04x}")).collect()
         })
         .collect();
-    let version: String = version.unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || ".-".contains(*c)).collect();
+    let version = plain_version(version.unwrap_or_default());
     format!(
         "[General]\r\ngameName=stalkeranomaly\r\nmodid=0\r\nversion={version}\r\nnewestVersion=\r\ncategory=\"-1,\"\r\ninstallationFile=\"{archive}\"\r\nrepository=\r\n\r\n[installedFiles]\r\nsize=0\r\n"
     )
+}
+
+fn plain_version(version: &str) -> String {
+    version.chars().filter(|c| c.is_ascii_alphanumeric() || ".-".contains(*c)).collect()
+}
+
+/// A mod's `meta.ini` for a newer version of it: what the player set there stays.
+pub fn newer_meta(old: &str, archive: &str, version: &str) -> String {
+    let mut general = false;
+    old.lines().map(|line| {
+        if line.trim_start_matches('\u{feff}').starts_with('[') {
+            general = line.trim_start_matches('\u{feff}').trim().eq_ignore_ascii_case("[general]");
+        }
+        let line = match line.split_once('=').map(|(key, _)| key.trim()) {
+            Some("version") if general => format!("version={}", plain_version(version)),
+            Some("newestVersion") if general => "newestVersion=".to_string(),
+            Some("installationFile") if general => format!("installationFile={archive}"),
+            _ => line.to_string(),
+        };
+        line + "\r\n"
+    }).collect()
 }
 
 #[cfg(test)]
@@ -103,6 +124,12 @@ mod tests {
     fn reads_accented_paths() {
         let ini = Ini::parse("[General]\ngamePath=@ByteArray(D:\\\\Ch\\xc6\\xa1i)\n");
         assert_eq!(ini.text("general/gamepath").as_deref(), Some("D:\\Chơi"));
+    }
+
+    #[test]
+    fn a_newer_meta_keeps_the_rest() {
+        let old = "[General]\nversion=1.5\ninstallationFile=G:/a.zip\nnotes=mine\n\n[other]\nversion=9\n";
+        assert_eq!(newer_meta(old, "b.zip", "1.6"), "[General]\r\nversion=1.6\r\ninstallationFile=b.zip\r\nnotes=mine\r\n\r\n[other]\r\nversion=9\r\n");
     }
 
     #[test]
