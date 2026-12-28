@@ -93,6 +93,12 @@ Luật quyết định nằm ở `PLANNING.md`, mục "Cập nhật mọi thứ 
 - Máy phát triển dùng Rust bản GNU: file exe không cần gói Visual C++. GitHub Actions dùng cùng bản đó.
 - App 0.4.0 trở xuống không biết chỗ phát hành này: ai đang dùng thì cài đè 0.5.0 bằng tay một lần.
 
+## Ảnh và mô tả của mod (kiểm 28/12/2026)
+
+- Trong 864 thư mục ở máy anh Sơn: 157 có mô tả đọc được, 62 có ảnh, 487 có trang gốc, 510 còn file nén gốc. Đọc một mod mất nhiều nhất 5 ms.
+- App thật đọc README của 32 kho GitHub: gần hết có mô tả. Ảnh kiểu `github.com/user-attachments` bị GitHub chuyển sang `github-production-user-asset-6210df.s3.amazonaws.com`, nên tên đó phải có trong CSP. Trang giả (`npm run dev`) không có CSP của app, phải thử bằng app thật mới thấy.
+- ModDB: cả trình duyệt cũng phải qua bước xác minh người, nên app chỉ mở trang chứ không đọc.
+
 ## Cảnh sống (từ 0.4.0)
 
 - Đo trên máy anh Sơn, app đóng gói, cửa sổ 1120 × 740: màn Chơi đang được chọn 0,7% GPU và 10% một nhân CPU; mở PDA hoặc chuyển sang cửa sổ khác thì 0%.

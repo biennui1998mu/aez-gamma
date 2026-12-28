@@ -95,6 +95,18 @@ export interface Conflicts {
   loses: Overlap[];
 }
 
+/** What a mod says about itself. */
+export interface About {
+  text: string | null;
+  /** Paths in the mod folder, or `https:` addresses of GitHub. */
+  pictures: string[];
+  page: string | null;
+  /** The file it was installed from, while that is still there. */
+  archive: string | null;
+  /** That file is as large as the one installed. */
+  same: boolean;
+}
+
 export interface Part {
   path: string;
   files: number;
@@ -121,6 +133,8 @@ export interface PackageView {
   parts: Part[] | null;
   questions: { name: string; image: string | null; steps: Step[] } | null;
   older: string[];
+  /** Said when a mod is being installed again. */
+  again?: string;
   /** Installed mods without files, which this may be meant to mend. */
   broken: string[];
   notes: string[];

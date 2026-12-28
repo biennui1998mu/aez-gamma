@@ -197,6 +197,35 @@ GitHub là chỗ giữ quyền: ai không phải cộng tác viên của repo th
 - Có list mà không còn trong danh sách cộng tác viên: ghi "Không còn quyền đẩy", list vẫn lấy được.
 - Tên trên GitHub không phân biệt hoa thường nên so như vậy. Lời mời quá hạn coi như không có.
 
+## Màn Mod (28/12/2026, bản 0.7.0)
+
+Yêu cầu: "collapse/expand all, ảnh description, cần xem app mod organizer có tính năng nào ok thì bổ sung thêm", "cho nhỏ item trong mod hơn, bé bé như mod organizer".
+
+**Lấy từ Mod Organizer:** hàng dày, thu gọn và mở hết, nhớ nhóm đang thu gọn, menu chuột phải, chuyển thẳng tới một nhóm, cài lại từ file cũ, mở trang mod, đánh dấu mod trùng file ngay trên danh sách, ảnh và mô tả.
+
+**Không lấy:** nhiều profile (đã có list của từng người ở Đồng bộ), tab Data và Overwrite, endorse của Nexus, cột tùy chỉnh.
+
+**Ảnh và mô tả lấy ở đâu.** Theo thứ tự, có cái nào dùng cái đó:
+
+1. File nằm sẵn trong thư mục mod, ngoài phần của game: `fomod/info.xml`, readme, ảnh chụp. Trên máy anh Sơn: 62 mod có ảnh, 133 mod có file đọc, trong 827 mod.
+2. Mod kéo vào app từ 0.7.0 thì app giữ lại các file đó ở `.aez-about/` trong thư mục mod (tối đa 12 ảnh, mỗi ảnh 5 MB). Trước đây bị bỏ đi lúc cài. Thư mục này không lên GitHub khi đồng bộ.
+3. Mod có trang GitHub (31 mod): README và ảnh trong đó, tải khi chọn mod, giữ 7 ngày ở `.aez/pages`.
+4. Mod ở ModDB (449 mod): **không tự lấy được.** ModDB bắt xác minh người với mọi chương trình đọc trang, và app không vượt qua bước đó. App có nút mở trang mod trong trình duyệt.
+
+**Dữ liệu từ người khác** (`meta.ini` đi theo list của bạn bè, README trên mạng):
+
+| Thứ | App làm gì |
+|---|---|
+| link trang mod | chỉ nhận `http` và `https`, chỉ mở khi người chơi bấm, trong trình duyệt của họ |
+| đường dẫn file gốc để cài lại | chỉ nhận đường dẫn có chữ ổ đĩa hoặc tên file trong `downloads`; đường dẫn mạng `\\\\máy\\...` thì bỏ, vì chỉ cần hỏi tới là Windows gửi tên đăng nhập sang máy đó |
+| mô tả | luôn hiện như chữ thường, không bao giờ như HTML |
+| ảnh trong README | chỉ từ máy chủ ảnh của GitHub, tối đa 12 |
+| README | tải tối đa 200 KB; kho không có README thì nhớ 7 ngày, không hỏi lại |
+
+**Chuyển tới nhóm:** mod vào cuối nhóm đó, nên thắng các mod khác trong nhóm. "Cuối danh sách" là thắng tất cả.
+
+**Cài lại** chỉ có ở mod tự thêm và khi file gốc còn trên máy. App so cỡ file với lần cài trước; khác cỡ (một mod khác cùng tên file, như `main.zip` của GitHub) thì hộp thoại nói rõ trước khi thay. Mod của GAMMA có cách lắp riêng, dùng "Tải lại mod trống".
+
 ## Còn lại
 
 - Chơi vào màn và vào phòng co-op bằng app (mới mở tới menu chính).

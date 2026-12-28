@@ -26,12 +26,15 @@ export function ModList(props: {
   selected: ReadonlySet<string>;
   trouble: ReadonlySet<string>;
   fresh: ReadonlySet<string>;
+  /** Mods that share files with the selected one: whether that one wins. */
+  clash: ReadonlyMap<string, boolean>;
   canDrag: boolean;
   locked: boolean;
   onSelect: (names: string[], anchor: string) => void;
   anchor: string | null;
   onToggle: (names: string[], on: boolean) => void;
   onOpen: (group: string) => void;
+  onMenu: (line: Line, x: number, y: number) => void;
   onMove: (names: string[], before: string | null) => void;
   onKey: (event: React.KeyboardEvent) => void;
 }) {
@@ -149,6 +152,20 @@ export function ModList(props: {
     props.onSelect([name], name);
   };
 
+  // From the keyboard the menu belongs to the row last touched.
+  const onMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const area = box.current!.getBoundingClientRect();
+    const byKey = e.button !== 2;
+    const index = byKey ? rows.findIndex((r) => r.line.name === props.anchor) : rowAt(offsets, e.clientY - area.top + box.current!.scrollTop);
+    const row = rows[index];
+    if (!row || live.current) return;
+    press.current = null;
+    if (!selected.has(row.line.name)) props.onSelect([row.line.name], row.line.name);
+    if (byKey) props.onMenu(row.line, area.left + 40, area.top + offsets[index + 1]! - box.current!.scrollTop);
+    else props.onMenu(row.line, e.clientX, e.clientY);
+  };
+
   const first = Math.max(0, rowAt(offsets, view.top) - 6);
   const last = Math.min(rows.length, rowAt(offsets, view.top + view.height) + 7);
   const taken = new Set(drag?.names);
@@ -162,6 +179,7 @@ export function ModList(props: {
       aria-multiselectable="true"
       tabIndex={0}
       onKeyDown={props.onKey}
+      onContextMenu={onMenu}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => {
@@ -191,7 +209,7 @@ export function ModList(props: {
                 onPointerDown={down} onClick={(e) => (e.detail === 2 ? props.onOpen(line.name) : props.onSelect([line.name], line.name))}>
                 <button className="icon small" aria-label={row.open ? "Thu gọn nhóm" : "Mở nhóm"} title={row.open ? "Thu gọn" : "Mở ra"}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); props.onOpen(line.name); }}>
-                  {row.open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  {row.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </button>
                 <span className="row-title">{line.title}</span>
                 <span className="row-count">{row.on === row.total ? row.total : `${row.on}/${row.total}`}</span>
@@ -207,10 +225,11 @@ export function ModList(props: {
                   e.stopPropagation();
                   props.onToggle(selected.has(line.name) ? [...selected] : [line.name], !line.on);
                 }}>
-                {line.on && <Check size={12} strokeWidth={3} />}
+                {line.on && <Check size={10} strokeWidth={3} />}
               </button>
               <span className="row-title">{line.title}</span>
               {props.trouble.has(line.name) && <span className="row-trouble"><TriangleAlert size={12} />{line.missing ? "Mất thư mục" : "Trống"}</span>}
+              {props.clash.has(line.name) && <span className="row-clash">{props.clash.get(line.name) ? "bị đè" : "đè lên"}</span>}
               <span className="row-author">{line.author}</span>
               <span className="row-number">{line.number}</span>
             </div>

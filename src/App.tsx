@@ -1,12 +1,15 @@
-import { FolderPlus, PackagePlus, Redo2, Search, Settings as Gear, Undo2, X } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, FolderPlus, PackagePlus, Redo2, Search, Settings as Gear, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useAbout } from "./AboutMod";
 import { asProblem, type Api } from "./api";
-import { Details } from "./Details";
+import { Details, useConflicts } from "./Details";
 import { Dialog } from "./Dialog";
+import { GroupPicker } from "./GroupPicker";
 import { Install } from "./Install";
-import { marksOf, rowsOf, stepBefore, type Show } from "./list";
+import { groupOf, groupsOf, isMine, marksOf, rowsOf, stepBefore, type Show } from "./list";
 import { Log, useLog } from "./Log";
+import { Menu, type MenuItem } from "./Menu";
 import { ModList, type ListHandle } from "./ModList";
 import { alongText, EVERYTHING } from "./Along";
 import { GoneDialog, LeftDialog, PushDialog, TakeDialog } from "./Previews";
@@ -26,6 +29,7 @@ type Ask =
   | { kind: "name"; line: Line | null; before: string | null }
   | { kind: "install"; view: PackageView; problem?: Problem }
   | { kind: "unpack"; file: string }
+  | { kind: "send"; names: string[] }
   | { kind: "push" }
   | { kind: "gone"; names: string[]; others: string[] }
   | { kind: "take"; preview: TakePreview }
@@ -131,7 +135,10 @@ export function App({ api }: { api: Api }) {
   const log = useLog(api);
   const list = useRef<ListHandle>(null);
   const searchBox = useRef<HTMLInputElement>(null);
-  const queue = useRef<string[]>([]);
+  /** `over`: the installed mod this is to replace. */
+  const queue = useRef<{ path: string; over?: string; same?: boolean }[]>([]);
+  const [menu, setMenu] = useState<{ line: Line; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const installing = useRef(false);
   const stopped = useRef(false);
   const noteId = useRef(0);
@@ -230,6 +237,10 @@ export function App({ api }: { api: Api }) {
   const titles = (names: string[]) => (names.length === 1 ? lines.find((l) => l.name === names[0])?.title ?? names[0]! : `${names.length} mod`);
   const toggle = (names: string[], on: boolean) => void apply(api.setOn(names, on));
   const move = (names: string[], before: string | null) => void apply(api.move(names, before), undefined, names);
+  /** For moves out of sight: shows where the mods went, once they are there. */
+  const send = async (names: string[], before: string | null, text: string) => {
+    if (await apply(api.move(names, before), text, names)) setGoal(names.at(-1)!);
+  };
   const remove = async (names: string[]) => {
     const text = `Đã gỡ ${titles(names)}.`;
     if (await apply(api.remove(names), text)) setSelected(EMPTY);
@@ -245,30 +256,20 @@ export function App({ api }: { api: Api }) {
     setTab("mods");
     setSearch("");
     setShow("all");
-    setClosed((old) => {
-      let head: string | null = null;
-      for (const line of lines) {
-        if (line.kind === "separator") head = line.name;
-        if (line.name === name) break;
-      }
-      if (!head || !old.has(head)) return old;
-      const next = new Set(old);
-      next.delete(head);
-      return next;
-    });
     setSelected(new Set([name]));
     setAnchor(name);
     setGoal(name);
-  }, [lines]);
+  }, [setTab]);
 
   // ---------------------------------------------------------------- installing
 
   const next = useCallback(async () => {
-    const path = queue.current.shift();
-    if (!path) {
+    const item = queue.current.shift();
+    if (!item) {
       installing.current = false;
       return setAsk(null);
     }
+    const { path, over, same } = item;
     installing.current = true;
     stopped.current = false;
     setPercent(null);
@@ -279,6 +280,8 @@ export function App({ api }: { api: Api }) {
         await api.closePackage();
         return void next();
       }
+      if (over) return setAsk({ kind: "install", view: { ...view, older: [over, ...view.older.filter((name) => name !== over)],
+        again: `Cài lại từ ${fileName(path)}.${same ? "" : " App không chắc đây đúng là file đã cài lần trước, hãy xem lại tên file trước khi thay."}` } });
       if (!isPlain(view)) return setAsk({ kind: "install", view });
       const done = await api.install(view.name, null).catch((error: unknown) => asProblem(error));
       // For instance a name Windows refuses: the dialog has room to choose another.
@@ -294,9 +297,9 @@ export function App({ api }: { api: Api }) {
     void next();
   }, [api, fail, goTo, mark, tell]);
 
-  const add = useCallback((paths: string[]) => {
+  const add = useCallback((paths: string[], over?: string, same?: boolean) => {
     if (!paths.length) return;
-    queue.current.push(...paths);
+    queue.current.push(...paths.map((path) => ({ path, over, same })));
     if (!installing.current) {
       setNote(null);
       void next();
@@ -551,14 +554,57 @@ export function App({ api }: { api: Api }) {
   const active = useMemo(() => lines.filter((l) => l.kind === "mod" && l.on).length, [lines]);
   const marks = useMemo(() => marksOf(lines, trouble), [lines, trouble]);
   const narrowed = search.trim() !== "" || show !== "all";
+  const one = tab === "mods" && chosen.length === 1 ? chosen[0]! : null;
+  const known = useConflicts(api, one, lines);
+  const about = useAbout(api, one?.kind === "mod" && !one.missing ? one.name : null, lines);
+  const clash = useMemo(() => new Map([...(known?.wins ?? []).map((o) => [o.name, true] as const), ...(known?.loses ?? []).map((o) => [o.name, false] as const)]), [known]);
+  const groups = useMemo(() => lines.filter((l) => l.kind === "separator").map((l) => l.name), [lines]);
+  const anyOpen = groups.some((g) => !closed.has(g));
+  const openAll = (open: boolean) => setClosed(open ? new Set() : new Set(groups));
 
   useEffect(() => localStorage.setItem("closed", JSON.stringify([...closed])), [closed]);
   useEffect(() => {
     if (!goal) return;
+    // Its group opens first; the next turn finds the row. A group itself needs no opening.
+    const group = lines.some((l) => l.name === goal && l.kind !== "separator") ? groupOf(lines, goal) : null;
+    if (group && closed.has(group)) return setClosed((old) => new Set([...old].filter((name) => name !== group)));
     list.current?.show(goal);
     setGoal(null);
-  }, [goal, rows]);
+  }, [goal, rows, lines, closed]);
+  useEffect(() => { if (!chosen.length) setMenu(null); }, [chosen]);
 
+  const openGroup = (group: string) => setClosed((old) => { const now = new Set(old); if (!now.delete(group)) now.add(group); return now; });
+  const openFolder = (name: string) => void api.showFolder(name).catch(fail);
+  const openPage = (name: string) => void api.openModPage(name).catch(fail);
+  const menuOf = (line: Line): MenuItem[][] => {
+    // A right click selects its row first, so these are the rows it is about.
+    const mods = chosen.filter((l) => l.kind === "mod").map((l) => l.name);
+    const single = chosen.length === 1;
+    const addGroup: MenuItem = { text: "Thêm nhóm phía trên", off: waiting, run: () => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? line.name }) };
+    const rename: MenuItem = { text: "Đổi tên", off: waiting, run: () => setAsk({ kind: "name", line, before: null }) };
+    if (line.kind === "separator" && single) {
+      const inside = groupsOf(lines).find((g) => g.head?.name === line.name)?.mods.filter((l) => l.kind === "mod").map((l) => l.name) ?? [];
+      const open = !closed.has(line.name);
+      return [
+        [{ text: open ? "Thu gọn" : "Mở ra", off: narrowed, run: () => openGroup(line.name) },
+          { text: "Thu gọn hết", off: narrowed || !anyOpen, run: () => openAll(false) }, { text: "Mở hết", off: narrowed || !closed.size, run: () => openAll(true) }],
+        [{ text: "Bật hết mod trong nhóm", off: waiting || !inside.length, run: () => toggle(inside, true) }, { text: "Tắt hết mod trong nhóm", off: waiting || !inside.length, run: () => toggle(inside, false) }],
+        [addGroup, rename, { text: "Bỏ nhóm", hint: "Delete", off: waiting, run: () => void remove([line.name]) }],
+      ];
+    }
+    const allOn = chosen.every((l) => l.on || l.kind !== "mod");
+    return [
+      [{ text: allOn ? "Tắt" : "Bật", hint: "Space", off: waiting || !mods.length, run: () => toggle(mods, !allOn) }],
+      [{ text: "Chuyển tới nhóm", off: waiting || !mods.length || !groups.length, run: () => setAsk({ kind: "send", names: mods }) },
+        { text: "Xuống cuối danh sách", off: waiting || !mods.length, run: () => void send(mods, null, `Đã chuyển ${titles(mods)} xuống cuối danh sách.`) }, addGroup],
+      single ? [
+        { text: "Mở thư mục", off: line.missing, run: () => openFolder(line.name) },
+        { text: "Mở trang mod", off: !about?.page, run: () => openPage(line.name) },
+        ...(isMine(line) ? [{ text: "Cài lại từ file cũ", off: !canInstall || !about?.archive, run: () => add([about!.archive!], line.name, about!.same) }, rename] : []),
+      ] : [],
+      [{ text: "Gỡ", hint: "Delete", off: waiting || line.kind === "fixed", run: () => void remove(chosen.map((l) => l.name)) }],
+    ];
+  };
   const onKey = (e: React.KeyboardEvent) => {
     const changes = e.altKey || e.key === " " || e.key === "Delete";
     if (waiting && changes) return e.preventDefault();
@@ -748,23 +794,26 @@ export function App({ api }: { api: Api }) {
                 <select aria-label="Lọc" value={show} onChange={(e) => setShow(e.target.value as Show)}>
                   {FILTERS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                 </select>
+                <button className="icon" disabled={narrowed || !groups.length} aria-label={anyOpen ? "Thu gọn hết" : "Mở hết"} title={anyOpen ? "Thu gọn hết" : "Mở hết"} onClick={() => openAll(!anyOpen)}>
+                  {anyOpen ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
+                </button>
                 <span className="grow" />
                 <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={14} />Thêm nhóm</button>
                 <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={14} />Cài mod</button>
               </div>
               <div className="split">
                 <div className="list-side">
-                  <ModList ref={list} lines={lines} rows={rows} selected={selected} trouble={trouble} fresh={fresh} anchor={anchor}
+                  <ModList ref={list} lines={lines} rows={rows} selected={selected} trouble={trouble} fresh={fresh} clash={clash} anchor={anchor}
                     canDrag={!narrowed && !waiting} locked={waiting}
                     onSelect={(names, from) => { setSelected(new Set(names)); setAnchor(from); }}
-                    onToggle={toggle} onMove={move} onKey={onKey}
-                    onOpen={(group) => setClosed((old) => { const now = new Set(old); if (!now.delete(group)) now.add(group); return now; })} />
+                    onToggle={toggle} onMove={move} onKey={onKey} onMenu={(line, x, y) => setMenu({ line, x, y })}
+                    onOpen={openGroup} />
                   {rows.length === 0 && <p className="nothing">{narrowed ? (show === "trouble" && !search ? "Không mod nào có vấn đề." : "Không có mod nào khớp.") : "Chưa có mod nào. Kéo file mod vào đây để cài."}</p>}
                 </div>
                 {chosen.length > 0 && (
-                  <Details api={api} lines={lines} selected={chosen} locked={waiting} finding={chosen.length === 1 ? findings?.find((f) => f.name === chosen[0]!.name) : undefined}
+                  <Details api={api} lines={lines} selected={chosen} locked={waiting} known={known} about={about} onPage={openPage} finding={chosen.length === 1 ? findings?.find((f) => f.name === chosen[0]!.name) : undefined}
                     onClose={() => setSelected(EMPTY)} onPick={goTo} onToggle={toggle} onRemove={(names) => void remove(names)}
-                    onRename={(line) => setAsk({ kind: "name", line, before: null })} onFolder={(name) => void api.showFolder(name).catch(fail)} />
+                    onRename={(line) => setAsk({ kind: "name", line, before: null })} onFolder={openFolder} />
                 )}
               </div>
             </main>
@@ -825,6 +874,9 @@ export function App({ api }: { api: Api }) {
           </details>}
         </Dialog>
       )}
+      {menu && chosen.length > 0 && <Menu key={`${menu.x} ${menu.y} ${menu.line.name}`} x={menu.x} y={menu.y} items={menuOf(menu.line)} onClose={closeMenu} />}
+      {ask?.kind === "send" && <GroupPicker lines={lines} title={titles(ask.names)} onClose={() => setAsk(null)}
+        onPick={(before, group) => { setAsk(null); void send(ask.names, before, `Đã chuyển ${titles(ask.names)} tới ${group}.`); }} />}
       {ask?.kind === "left" && <LeftDialog left={ask.left} onClose={() => setAsk(null)} />}
       {ask?.kind === "trouble" && (
         <Dialog title={`${ask.list.length} mod đang trống`} onClose={() => setAsk(null)}

@@ -2,6 +2,14 @@
 
 Mỗi bản một mục, tên mục đúng bằng số trong `Cargo.toml`. Các dòng gạch đầu dòng hiện trong popup của app, nên viết cho người chơi đọc.
 
+## 0.7.0
+
+- Danh sách mod gọn như Mod Organizer, một màn thấy được nhiều mod hơn hẳn
+- Một nút thu gọn hoặc mở hết các nhóm
+- Chọn mod thì thấy ảnh và mô tả của nó, lấy từ file mod hoặc trang GitHub, kèm nút mở trang gốc
+- Chuột phải vào mod hoặc nhóm: bật tắt, chuyển thẳng tới nhóm, cài lại từ file cũ, mở trang mod
+- Chọn một mod thì danh sách ghi luôn mod nào bị nó đè, mod nào đè lên nó
+
 ## 0.6.1
 
 - Màn Đồng bộ cho thấy ai được đẩy list, ai được mời mà chưa nhận, ai không còn quyền

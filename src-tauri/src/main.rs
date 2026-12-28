@@ -5,6 +5,7 @@ mod jobs;
 mod moddb;
 mod setup;
 
+use aez_core::about::{self, About};
 use aez_core::extras::Extras;
 use aez_core::files::{Conflicts, ModConflicts};
 use aez_core::fomod::View;
@@ -481,26 +482,65 @@ async fn pick_part(app: AppHandle, index: usize, on: bool) -> Result<PackageView
     .await
 }
 
-/// A picture from the archive as a `data:` address, or nothing for formats the window cannot show.
+/// A picture as a `data:` address, or nothing for formats the window cannot show.
+fn as_data(file: Option<PathBuf>) -> Result<Option<String>> {
+    let Some(file) = file else { return Ok(None) };
+    let kind = match file.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str() {
+        "png" => "png",
+        "jpg" | "jpeg" => "jpeg",
+        "gif" => "gif",
+        "webp" => "webp",
+        "bmp" => "bmp",
+        _ => return Ok(None),
+    };
+    const LARGEST: u64 = 20 * 1024 * 1024;
+    if std::fs::metadata(&file).map_or(true, |m| m.len() > LARGEST) {
+        return Ok(None);
+    }
+    use base64::Engine;
+    let bytes = std::fs::read(&file).map_err(|e| Error::with("Không mở được hình.", e))?;
+    Ok(Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
+}
+
+/// A picture from the archive that is being installed.
 #[tauri::command]
 async fn picture(app: AppHandle, path: String) -> Result<Option<String>> {
     work(app, move |_, state| {
-        let Some(file) = state.lock().package.as_ref().and_then(|p| p.picture(&path)) else { return Ok(None) };
-        let kind = match file.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str() {
-            "png" => "png",
-            "jpg" | "jpeg" => "jpeg",
-            "gif" => "gif",
-            "webp" => "webp",
-            "bmp" => "bmp",
-            _ => return Ok(None),
-        };
-        const LARGEST: u64 = 20 * 1024 * 1024;
-        if std::fs::metadata(&file).map_or(true, |m| m.len() > LARGEST) {
-            return Ok(None);
-        }
-        use base64::Engine;
-        let bytes = std::fs::read(&file).map_err(|e| Error::with("Không mở được hình.", e))?;
-        Ok(Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
+        let file = state.lock().package.as_ref().and_then(|p| p.picture(&path));
+        as_data(file)
+    })
+    .await
+}
+
+/// The installation, if this mod is in its list. Names from the page are never taken as paths.
+fn holder(state: &App, name: &str) -> Result<Instance> {
+    let mut inner = state.lock();
+    let store = inner.store()?;
+    if store.lines().iter().any(|l| l.name == name) { Ok(store.inst.clone()) } else { Err(Error::new("Không thấy mod này.")) }
+}
+
+/// What a mod says about itself. `net`: ask its page on GitHub, which takes a moment.
+#[tauri::command]
+async fn about(app: AppHandle, name: String, net: bool) -> Result<Option<About>> {
+    work(app, move |_, state| {
+        let inst = holder(state, &name)?;
+        let here = about::of(&inst, &name);
+        Ok(if net { here.page.as_deref().and_then(|p| about::from_github(&inst, p)) } else { Some(here) })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn mod_picture(app: AppHandle, name: String, path: String) -> Result<Option<String>> {
+    work(app, move |_, state| as_data(about::picture(&holder(state, &name)?, &name, &path))).await
+}
+
+/// Opens the mod's own page in the browser.
+#[tauri::command]
+async fn mod_page(app: AppHandle, name: String) -> Result<()> {
+    work(app, move |app, state| {
+        let page = about::of(&holder(state, &name)?, &name).page.ok_or_else(|| Error::new("Mod này không ghi trang nào."))?;
+        app.opener().open_url(page, None::<&str>).map_err(|e| Error::with("Không mở được trình duyệt.", e))
     })
     .await
 }
@@ -655,7 +695,7 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             start, choose_folder, choose_archives, refresh, set_on, move_mods, add_group, rename, remove, undo, redo, check, conflicts,
-            open_package, stop_package, close_package, pick_option, pick_part, picture, install,
+            open_package, stop_package, close_package, pick_option, pick_part, picture, install, about, mod_picture, mod_page,
             play, set_play_options, show_folder, old_copies, delete_old_copies,
             jobs::stop_job, jobs::set_repo, jobs::open_repo, jobs::scene, jobs::sync_people, jobs::sign_in, jobs::sync_push,
             jobs::sync_plan, jobs::sync_take, jobs::updates_check, jobs::updates_plan, jobs::updates_run, jobs::app_check, jobs::app_update,

@@ -25,3 +25,10 @@ export function gammaName(state: string): string {
 export function bare(name: string): string {
   return name.replace(/^\d+- /, "").replace(/_separator$/, "");
 }
+
+/** Where a mod's page lies, by the name people know. */
+export function siteOf(page: string | null): "GitHub" | "ModDB" | "web" | null {
+  if (!page) return null;
+  const host = page.split("/")[2]?.toLowerCase().replace(/^www\./, "");
+  return host === "github.com" ? "GitHub" : host === "moddb.com" ? "ModDB" : "web";
+}

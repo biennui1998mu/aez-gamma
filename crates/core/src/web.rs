@@ -43,8 +43,13 @@ fn refusal(answer: &str) -> &'static str {
 
 /// Asks for a page of an API. The token goes in on the side, where no list of programs shows it.
 pub fn get(url: &str, token: Option<&str>) -> Result<String> {
+    get_up_to(url, token, 64 * 1024 * 1024)
+}
+
+/// The same for a page from a stranger, which may be of any size.
+pub fn get_up_to(url: &str, token: Option<&str>, most: u64) -> Result<String> {
     let mut command = curl();
-    quiet(&mut command).args(["-sSL", "--fail-with-body", "--proto", only(url), "-m", "30", "-A", AGENT, "-K", "-", "--", url])
+    quiet(&mut command).args(["-sSL", "--max-filesize", &most.to_string(), "--fail-with-body", "--proto", only(url), "-m", "30", "-A", AGENT, "-K", "-", "--", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().explain("Không chạy được curl.")?;
     if let Some(mut stdin) = child.stdin.take() {

@@ -1,4 +1,5 @@
 //! The part of Anh Em Zone Launcher that knows nothing about windows and buttons.
+pub mod about;
 pub mod app;
 pub mod archive;
 pub mod art;

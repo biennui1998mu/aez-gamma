@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Conflicts, Extras, Finding, GameEvent, JobEvent, News, Offer, Page, PackageView, People, Problem, Pushed, Ready, SetupLook, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
+import type { About, Conflicts, Extras, Finding, GameEvent, JobEvent, News, Offer, Page, PackageView, People, Problem, Pushed, Ready, SetupLook, Snapshot, Start, TakePreview, Updated, Updates, Wanted } from "./types";
 
 export type DropEvent = { kind: "over" } | { kind: "leave" } | { kind: "drop"; paths: string[] };
 
@@ -31,6 +31,10 @@ export interface Api {
   pickOption(step: number, group: number, choice: number): Promise<PackageView>;
   pickPart(index: number, on: boolean): Promise<PackageView>;
   picture(path: string): Promise<string | null>;
+  /** `net`: what its page on GitHub says, or null. Without it only the mod's own files are read. */
+  about(name: string, net: boolean): Promise<About | null>;
+  modPicture(name: string, path: string): Promise<string | null>;
+  openModPage(name: string): Promise<void>;
   install(name: string, over: string | null): Promise<{ snapshot: Snapshot; name: string; notes: string[] }>;
   play(settingsWindow: boolean): Promise<Snapshot>;
   setPlayOptions(exe: string | null, spacewar: boolean): Promise<Snapshot>;
@@ -72,6 +76,9 @@ const real: Api = {
   setupAnomaly: (from, path) => invoke("setup_anomaly", { from, path }),
   setupPage: (page) => invoke("setup_page", { page }),
   setupRun: () => invoke("setup_run"),
+  about: (name, net) => invoke("about", { name, net }),
+  modPicture: (name, path) => invoke("mod_picture", { name, path }),
+  openModPage: (name) => invoke("mod_page", { name }),
   chooseArchives: () => invoke("choose_archives"),
   refresh: () => invoke("refresh"),
   setOn: (names, on) => invoke("set_on", { names, on }),

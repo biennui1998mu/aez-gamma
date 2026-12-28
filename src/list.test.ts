@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carried, dropBefore, gapAt, landing, marksOf, marksOfText, offsetsOf, plain, rowsOf, stepBefore } from "./list";
+import { carried, dropBefore, endOfGroup, gapAt, groupOf, landing, marksOf, marksOfText, offsetsOf, plain, rowsOf, stepBefore } from "./list";
 import type { Line } from "./types";
 
 const mod = (name: string, on = true, number: number | null = 1): Line => ({ name, title: name, author: null, number, kind: "mod", on, missing: false });
@@ -44,9 +44,15 @@ describe("dragging", () => {
     expect(dropBefore(rows, 6)).toBeNull();
   });
   it("lands under a closed group as its last mod", () => expect(dropBefore(rows, 2)).toBe("Empty"));
+  it("finds the group of a mod", () => {
+    expect([groupOf(LINES, "top"), groupOf(LINES, "b"), groupOf(LINES, "d"), groupOf(LINES, "gone")]).toEqual([null, "G1", "G2", null]);
+  });
+  it("finds the end of a group", () => {
+    expect([endOfGroup(LINES, "G1"), endOfGroup(LINES, "Empty"), endOfGroup(LINES, "G2")]).toEqual(["Empty", "G2", null]);
+  });
   it("finds the gap under the pointer", () => {
-    const offsets = offsetsOf(rows); // 0 32 72 112 152 184 216
-    expect([-5, 10, 30, 50, 60, 239, 900].map((y) => gapAt(offsets, y))).toEqual([0, 0, 1, 1, 2, 6, 6]);
+    const offsets = offsetsOf(rows); // 0 22 48 74 100 122 144
+    expect([-5, 10, 20, 33, 40, 139, 900].map((y) => gapAt(offsets, y))).toEqual([0, 0, 1, 1, 2, 6, 6]);
     expect(gapAt([0], 10)).toBe(0);
   });
   it("steps with the keyboard", () => {

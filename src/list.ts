@@ -7,8 +7,8 @@ export type Row =
 
 export type Show = "all" | "mine" | "off" | "trouble";
 
-export const MOD_HEIGHT = 32;
-export const GROUP_HEIGHT = 40;
+export const MOD_HEIGHT = 22;
+export const GROUP_HEIGHT = 26;
 
 /** Lets people type without accents: "sung" finds "Súng". */
 export function plain(text: string): string {
@@ -90,6 +90,18 @@ export function landing(rows: Row[], gap: number, group: boolean): number {
 /** The line the drop goes above; `null` is the end of the list. */
 export function dropBefore(rows: Row[], gap: number): string | null {
   return rows[gap]?.line.name ?? null;
+}
+
+/** The group a mod is in. */
+export function groupOf(lines: Line[], name: string): string | null {
+  const at = lines.findIndex((l) => l.name === name);
+  return lines.slice(0, Math.max(0, at)).findLast((l) => l.kind === "separator")?.name ?? null;
+}
+
+/** The line that follows a group: what goes above it is the last of that group. */
+export function endOfGroup(lines: Line[], group: string): string | null {
+  const at = lines.findIndex((l) => l.name === group);
+  return lines.slice(at + 1).find((l) => l.kind === "separator")?.name ?? null;
 }
 
 /** Moving with the keyboard: one place up or down among the lines on screen. */

@@ -129,7 +129,7 @@ pub struct Placement {
 /// Tells whether a game file is there: `Active`, `Inactive` or `Missing`.
 pub type FileState<'a> = &'a dyn Fn(&str) -> &'static str;
 
-fn decode(bytes: &[u8]) -> String {
+pub(crate) fn decode(bytes: &[u8]) -> String {
     let wide = |pair: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|c| pair([c[0], c[1]])).collect();
         String::from_utf16_lossy(&units)
@@ -164,6 +164,17 @@ fn nests_too_deep(text: &str) -> bool {
         rest = &rest[close + end.len()..];
     }
     false
+}
+
+/// The description in an `info.xml`.
+pub(crate) fn info_text(bytes: &[u8]) -> Option<String> {
+    let text = decode(bytes);
+    let text = text.trim_start_matches('\u{feff}');
+    if nests_too_deep(text) {
+        return None;
+    }
+    let document = roxmltree::Document::parse(text).ok()?;
+    child(document.root_element(), "Description")?.text().map(str::to_string)
 }
 
 fn children<'a, 'i>(node: Node<'a, 'i>, name: &'static str) -> impl Iterator<Item = Node<'a, 'i>> {

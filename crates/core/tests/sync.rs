@@ -819,6 +819,8 @@ fn xrrazom_goes_up_with_its_mod() {
     let shop = Shop::new(&[("v3-dev.abc", V1), ("v2", FULL_2), ("v1", FULL_1)]);
     let mut pc = with_xrrazom(&server, &shop);
     put(pc.store.inst.mod_dir("Co-op của tôi").join("gamedata/scripts/xrr_b.script"), "b, but mine");
+    // Kept by this app at an earlier install, so no edit of the player.
+    put(pc.store.inst.mod_dir("Co-op của tôi").join(".aez-about/01-README.md"), "read me");
     put(pc.game("appdata/shaders_cache/r4/x"), "old");
     let before = pc.state();
 

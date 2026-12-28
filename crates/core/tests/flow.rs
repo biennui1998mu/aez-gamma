@@ -231,6 +231,48 @@ fn understands_how_authors_pack() {
 }
 
 #[test]
+fn keeps_what_a_mod_says_about_itself() {
+    use aez_core::about;
+    let mut w = World::new();
+    let archive = w.pack("scope.zip", &[
+        ("gamedata/configs/a.ltx", "x"), ("gamedata/textures/ui.png", "game picture"), ("shots/one.png", "11"), ("shots/two.jpg", "222"),
+        ("shots/same.png", "33"), ("README.md", "# Scopes\n\nPut it **last**."), ("changelog.txt", "1.0"), ("textures/loose.png", "4444"), (".aez-about/description.txt", "Packed again from an installed mod."),
+    ]);
+    w.install(&archive, Some("Scopes")).unwrap();
+    let dir = w.root().join("mods/Scopes");
+    let found = about::of(&w.store.inst, "Scopes");
+    assert_eq!(found.text.as_deref(), Some("Packed again from an installed mod.\n\nScopes\n\nPut it last."));
+    // Two pictures of one size count as the same; the game's own pictures are none of the mod.
+    assert_eq!(found.pictures, [".aez-about/01-one.png", ".aez-about/02-two.jpg"]);
+    assert_eq!(found.archive.as_deref().map(|p| p.file_name().unwrap().to_owned()), Some("scope.zip".into()));
+    assert!(about::picture(&w.store.inst, "Scopes", &found.pictures[0]).is_some());
+    for other in ["../Extra/x.png", "meta.ini", "gamedata/configs/a.ltx", "C:/Windows/x.png"] {
+        assert!(about::picture(&w.store.inst, "Scopes", other).is_none(), "{other}");
+    }
+    assert!(found.same);
+    // Another file took the name of the old one.
+    fs::write(found.archive.as_ref().unwrap(), "something else").unwrap();
+    assert!(!about::of(&w.store.inst, "Scopes").same);
+    // What a friend's list says about pages and files is not simply believed.
+    for (line, page, archive) in [
+        ("url=file:///C:/Windows", None, false),
+        ("url=https://github.com/a/b", Some("https://github.com/a/b"), false),
+        ("installationFile=\\\\\\\\host\\\\share\\\\x.zip", None, false),
+        ("installationFile=//host/share/x.zip", None, false),
+        ("installationFile=../../scope.zip", None, false),
+    ] {
+        fs::write(dir.join("meta.ini"), format!("[General]\r\n{line}\r\n")).unwrap();
+        let found = about::of(&w.store.inst, "Scopes");
+        assert_eq!((found.page.as_deref(), found.archive.is_some()), (page, archive), "{line}");
+    }
+    put(w.root().join("downloads/kept.zip"), "x");
+    fs::write(dir.join("meta.ini"), "[General]\r\ninstallationFile=kept.zip\r\n").unwrap();
+    assert!(about::of(&w.store.inst, "Scopes").archive.is_some());
+    // A mod without anything to say.
+    assert_eq!(about::of(&w.store.inst, "1- Guns - A"), about::About::default());
+}
+
+#[test]
 fn refuses_what_is_not_a_mod_and_changes_nothing() {
     let mut w = World::new();
     let text = w.pack("notes.zip", &[("notes.txt", "x")]);

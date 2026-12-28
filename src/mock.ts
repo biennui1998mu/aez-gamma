@@ -162,6 +162,16 @@ export function mock(): Api {
     },
     pickPart: (i, on) => { pack!.parts![i]!.picked = on; return wait(pack!); },
     picture: () => wait(null),
+    about: (name, net) => {
+      const at = lines.findIndex((l) => l.name === name);
+      const mine = lines[at]?.number === null;
+      const words = "Adds new sights and fixes the old ones.\n\nWorks with BAS and 3DSS. Put it below both, or their files win.\n\nWhat is new in 1.6\n- sharper reticles\n- night colours for every sight\n- no more black border on wide screens\n- the zoom follows the wheel\n- settings in MCM\n- translations by the players of the zone, who also found most of the faults";
+      if (net) return wait(mine ? { text: words, pictures: [], page: null, archive: null, same: false } : null, 700);
+      return wait({ text: at % 3 ? words : null, pictures: at % 2 ? ["a.png", "b.png", "broken.png"] : [], page: mine ? "https://github.com/a/b" : at % 5 ? "https://www.moddb.com/mods/x" : null, archive: mine && at % 2 ? "C:\\x.zip" : null, same: at % 4 === 1 }, 40);
+    },
+    modPicture: (_, path) => wait(path.startsWith("broken") ? null
+      : `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${path === "a.png" ? 1600 : 500}" height="900"><rect width="100%" height="100%" fill="#5b6b4a"/><circle cx="50%" cy="50%" r="200" fill="#d8ba8c"/></svg>`)}`, 80),
+    openModPage: () => refuse("Không mở được trình duyệt."),
     install: async (name, over) => {
       const snapshot = await change(over ? `Thay ${over}` : `Cài ${name}`, (l) => (over ? l : [...l, { name, title: name, author: null, number: null, kind: "mod", on: true, missing: false }]));
       return { snapshot, name: over ?? name, notes: [] };

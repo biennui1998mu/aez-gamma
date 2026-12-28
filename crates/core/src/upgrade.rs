@@ -140,11 +140,12 @@ fn find_mod(inst: &Instance, lines: &[Line], releases: &[&Files]) -> Option<Stri
     found.map(|(.., at)| mods[at]).or_else(named).map(|l| l.name.clone())
 }
 
-/// Everything below the mod folder that is a file of the mod, as on disk.
+/// Everything below the mod folder that is a file of the mod, as on disk. What this app wrote is none.
 fn files_in(dir: &Path) -> Vec<String> {
     walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file())
         .filter_map(|e| Some(e.path().strip_prefix(dir).ok()?.to_string_lossy().replace('\\', "/")))
-        .filter(|rel| !rel.eq_ignore_ascii_case("meta.ini") && !rel.eq_ignore_ascii_case(RECORD)).collect()
+        .filter(|rel| !rel.eq_ignore_ascii_case("meta.ini") && !rel.eq_ignore_ascii_case(RECORD)
+            && !rel.split('/').next().is_some_and(|top| top.eq_ignore_ascii_case(crate::about::KEPT))).collect()
 }
 
 /// Looks quietly whether there is a newer release than the one here.

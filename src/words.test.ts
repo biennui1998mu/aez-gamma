@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, bare, gammaName, size } from "./words";
+import { ago, bare, gammaName, siteOf, size } from "./words";
 
 describe("words", () => {
   it("says how long ago", () => {
@@ -15,6 +15,9 @@ describe("words", () => {
     expect(gammaName("17/12/2026 (91ad391)")).toBe("GAMMA ngày 17/12/2026 (91ad391)");
     expect(gammaName("920")).toBe("GAMMA bản 920");
     expect(gammaName("")).toBe("GAMMA");
+  });
+  it("names the site of a page", () => {
+    expect(["https://www.moddb.com/mods/x", "https://github.com/a/b", "https://github.com.evil.example/a", null].map(siteOf)).toEqual(["ModDB", "GitHub", "web", null]);
   });
   it("shortens names and sizes", () => {
     expect(bare("497- Better Tooltips - verdatim")).toBe("Better Tooltips - verdatim");

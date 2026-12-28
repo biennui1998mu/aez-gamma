@@ -55,7 +55,7 @@ pub struct Package {
 }
 
 /// Folders that lie directly inside `gamedata`. An archive that starts with these lacks the wrapper.
-const INSIDE_GAMEDATA: &[&str] = &[
+pub(crate) const INSIDE_GAMEDATA: &[&str] = &[
     "configs", "scripts", "textures", "meshes", "sounds", "shaders", "spawns", "levels", "anims", "particles", "ai", "materials",
 ];
 
@@ -376,6 +376,7 @@ impl Package {
         for name in ["meta.ini", RECORD] {
             let _ = fs::remove_file(ready.join(name));
         }
+        crate::about::keep(&self.work, ready);
         fs::write(ready.join("meta.ini"), ini::new_meta(&self.source.to_string_lossy(), None)).explain("Không ghi được thông tin mod.")?;
         let record = serde_json::to_vec_pretty(&record).explain("Không ghi được thông tin mod.")?;
         fs::write(ready.join(RECORD), record).explain("Không ghi được thông tin mod.")?;

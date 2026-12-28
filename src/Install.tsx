@@ -50,7 +50,9 @@ export function Install(props: {
 
   const pick = async (job: Promise<PackageView>) => {
     try {
-      setView(await job);
+      const next = await job;
+      // Which mod this is for was settled at the start, and may be known to the page alone.
+      setView((old) => ({ ...next, older: old.older, again: old.again }));
     } catch (e) {
       setProblem(e as Problem);
     }
@@ -142,6 +144,7 @@ export function Install(props: {
       {over ? <p className="quiet">{mending ? "Mod giữ nguyên vị trí trong danh sách." : "Mod giữ nguyên vị trí. Bản cũ được cất lại để hoàn tác."}</p> : (
         <label className="field">Tên mod<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
       )}
+      {view.again && over === view.older[0] && <p className="notice">{view.again}</p>}
       {view.notes.map((note) => <p key={note} className="notice">{note}</p>)}
       {problem && <p className="notice bad" role="alert">{problem.message}</p>}
     </Dialog>

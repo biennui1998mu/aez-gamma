@@ -26,6 +26,7 @@ Chơi                                       Mod, Đồng bộ, Nhật ký
 
 - **Màn Chơi:** cảnh tràn kín. Góc dưới trái: câu trạng thái thật to, dòng phụ, dải mod, nút Chơi. Góc dưới phải: tên nơi trong cảnh và các bản đang dùng. Mỗi lần mở app một cảnh khác. Máy không có ảnh thì chỉ còn sương trên nền tối.
 - **PDA:** một tấm có hai góc vát (trên phải, dưới trái), cách mép cửa sổ 24 px nên vẫn thấy Zone xung quanh. Đáy PDA là **thanh máy** cao 76: trạng thái, dải mod (màn Mod), nút của màn đó, luôn cùng một chỗ.
+- **Màn Mod:** danh sách dày như Mod Organizer, bên phải là bảng chi tiết của thứ đang chọn: ảnh, mô tả, nút, rồi mod trùng file. Chuột phải vào hàng thì có đủ việc làm được với hàng đó.
 - **Màn Đồng bộ:** list của từng người, mỗi người một hàng có dải mod của họ. Dòng đầu ghi đang đẩy kèm gì, có nút phụ "Đổi". Người đẩy được list thì thấy thêm ai có quyền đẩy; người chỉ lấy list thì không thấy phần đó, và nút chính đổi theo việc họ làm được.
 - **Màn Nhật ký:** chữ chạy của git, curl, 7-Zip, đúng như chúng in ra.
 - **Màn đầu khi chưa có GAMMA:** vẫn là màn Chơi, câu trạng thái "Chưa có GAMMA", nút chính "Cài từ đầu", nút phụ "Đã có GAMMA". Đang cài dở thì "Đang cài dở" với nút chính "Cài tiếp". Hàng thẻ lúc này chỉ có hai: Bắt đầu, Cài từ đầu.
@@ -80,10 +81,10 @@ App chỉ có nền tối.
 | 88 / 800 khuôn, viết hoa; câu dài hơn 20 chữ cái thì 58; cửa sổ thấp thì nhỏ theo | câu trạng thái ở màn Chơi |
 | 30 / 800 khuôn | nút Chơi |
 | 22 / 750 nét liền (nút 20 / 800) | tiêu đề hộp thoại, trạng thái ở thanh máy, nút chính ở thanh máy |
-| 14 / 400 | chữ thường, tên mod |
-| 12 / 400 | chữ phụ, tác giả, số đếm |
+| 14 / 400 | chữ thường |
+| 12 / 400 | tên mod trong danh sách, chữ phụ, tác giả, số đếm |
 
-Cỡ chữ và hàng thu lại khoảng một phần mười ở bản 0.5.1 vì anh Sơn thấy hơi to: thấy được nhiều mod hơn trong một màn. Không nhỏ hơn 12 vì dấu tiếng Việt dính vào nhau.
+Cỡ chữ và hàng thu lại khoảng một phần mười ở bản 0.5.1 vì anh Sơn thấy hơi to: thấy được nhiều mod hơn trong một màn. Bản 0.7.0 danh sách mod dày hẳn như Mod Organizer theo ý anh Sơn ("bé bé như mod organizer"); các màn khác giữ cỡ cũ. Không nhỏ hơn 12 vì dấu tiếng Việt dính vào nhau.
 
 Chỉ câu trạng thái ở màn Chơi và tên app viết hoa, vì chữ phun khuôn ngoài đời viết hoa.
 
@@ -93,7 +94,7 @@ Mũi tên `amber` (đường vào) giữa ba cung `tan` đang xoáy (dị thư�
 
 ## Khoảng cách
 
-Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại 24, giữa các khối 16, trong nút 6 × 12. Hàng mod cao 32, hàng nhóm cao 40. Góc: PDA và hộp thoại vát 20, nút chính vát 12 ở dưới phải, còn lại bo 2.
+Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại 24, giữa các khối 16, trong nút 6 × 12. Hàng mod cao 22, hàng nhóm cao 26, lề trong danh sách 16. Góc: PDA và hộp thoại vát 20, nút chính vát 12 ở dưới phải, còn lại bo 2.
 
 ## Mẫu dùng lại (mỗi thứ đúng một mẫu)
 
@@ -104,6 +105,11 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 | Nút hình | ô 32 × 32, hình 16, luôn có nhãn khi rê chuột |
 | Bật/tắt mod | ô vuông 16, bật thì đầy `bone` và có dấu tích |
 | Hàng | chữ trái, số đếm phải, cắt bằng … |
+| Trùng file | chọn một mod thì những mod liên quan ghi ngay trên hàng, chữ `tan` 12: "bị đè" (mod đang chọn thắng nó) hoặc "đè lên" (nó thắng mod đang chọn). Không tô màu hàng: màu nền chỉ dành cho hàng đang chọn |
+| Thu gọn / mở hết | một nút hình trên thanh công cụ, đổi hình theo việc nó sẽ làm. App nhớ nhóm nào đang thu gọn |
+| Menu chuột phải | tấm `plate-2` viền `seam` bo 2, mỗi dòng cao 28 chữ 14, phím tắt ở bên phải bằng `ash`, nhóm việc cách nhau một đường kẻ. Việc không làm được lúc này thì mờ đi, không biến mất |
+| Ảnh của mod | khung ngang 16:10 nền `soot` ở đầu bảng chi tiết, ảnh nằm trọn trong khung, không cắt. Nhiều ảnh thì có nút lùi, tới và số "2/5". Bấm vào ảnh thì mở hộp thoại rộng. Mod không có ảnh thì không có khung |
+| Mô tả của mod | chữ thường `bone`, cao tối đa 7 dòng rồi có "Xem hết". Không có mô tả thì không ghi gì, chỉ còn nút mở trang mod |
 | Chờ | vạch `amber` dưới hộp thoại đầy dần theo phần trăm thật; không biết phần trăm thì chỉ ghi chữ |
 | Việc dài | vạch 3 px trên thanh máy (ở màn Chơi: trên dải mod) đầy dần bằng `amber`, theo số thật; chưa biết tổng thì không vẽ |
 | Bước cài | hàng cao tối thiểu 72: ô vuông 16 bên trái (đúng mẫu Bật/tắt: xong thì đầy `bone` có dấu tích, đang làm thì viền `amber`, chưa làm thì viền `seam`), tên 14/600, dòng chữ phụ nói đang có gì hoặc sẽ tải bao nhiêu, bên phải là nút phụ hoặc link "Trang tải". Không đánh số: dấu tích đã nói thứ tự. Hàng đang chạy có dòng phụ đổi theo việc thật |

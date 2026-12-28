@@ -1,8 +1,9 @@
 import { FolderOpen, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AboutMod } from "./AboutMod";
 import type { Api } from "./api";
 import { groupsOf } from "./list";
-import type { Conflicts, Finding, Line, Overlap } from "./types";
+import type { About, Conflicts, Finding, Line, Overlap } from "./types";
 
 function Overlaps(props: { title: string; list: Overlap[]; lines: Line[]; onPick: (name: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -31,23 +32,8 @@ function Overlaps(props: { title: string; list: Overlap[]; lines: Line[]; onPick
   );
 }
 
-/** What is selected and what can be done with it. */
-export function Details(props: {
-  api: Api;
-  lines: Line[];
-  selected: Line[];
-  finding: Finding | undefined;
-  locked: boolean;
-  onClose: () => void;
-  onPick: (name: string) => void;
-  onToggle: (names: string[], on: boolean) => void;
-  onRemove: (names: string[]) => void;
-  onRename: (line: Line) => void;
-  onFolder: (name: string) => void;
-}) {
-  const { api, selected, lines } = props;
-  const one = selected.length === 1 ? selected[0]! : null;
-  const group = one?.kind === "separator" ? groupsOf(lines).find((g) => g.head?.name === one.name) : undefined;
+/** Which mods share files with this one. Null while that is being read, and for a mod that is off. */
+export function useConflicts(api: Api, one: Line | null, lines: Line[]): Conflicts | null {
   const wanted = one?.kind === "mod" && one.on && !one.missing ? one.name : null;
   const [found, setFound] = useState<{ name: string; result: Conflicts | null } | null>(null);
   useEffect(() => {
@@ -62,8 +48,29 @@ export function Details(props: {
       clearTimeout(timer);
     };
   }, [api, wanted, lines]);
-  const known = found && found.name === wanted ? found.result : null;
+  return found && found.name === wanted ? found.result : null;
+}
 
+/** What is selected and what can be done with it. */
+export function Details(props: {
+  api: Api;
+  lines: Line[];
+  selected: Line[];
+  finding: Finding | undefined;
+  known: Conflicts | null;
+  about: About | null;
+  locked: boolean;
+  onClose: () => void;
+  onPick: (name: string) => void;
+  onToggle: (names: string[], on: boolean) => void;
+  onRemove: (names: string[]) => void;
+  onRename: (line: Line) => void;
+  onFolder: (name: string) => void;
+  onPage: (name: string) => void;
+}) {
+  const { api, selected, lines, known } = props;
+  const one = selected.length === 1 ? selected[0]! : null;
+  const group = one?.kind === "separator" ? groupsOf(lines).find((g) => g.head?.name === one.name) : undefined;
   const names = group ? group.mods.map((m) => m.name) : selected.filter((l) => l.kind === "mod").map((l) => l.name);
   const title = one ? one.title : `${selected.length} mod đang chọn`;
   return (
@@ -94,6 +101,8 @@ export function Details(props: {
           {one?.kind !== "fixed" && <button disabled={props.locked} onClick={() => props.onRemove(selected.map((l) => l.name))}>{group ? "Bỏ nhóm" : "Gỡ"}</button>}
         </div>
         {group && <p className="quiet">Bỏ nhóm chỉ bỏ tên nhóm, các mod bên trong vẫn còn.</p>}
+        {/* Below the buttons: it arrives later, and must not push one of them under the pointer. */}
+        {one && props.about && <AboutMod key={one.name} api={api} name={one.name} about={props.about} onPage={() => props.onPage(one.name)} />}
         {known && known.wins.length + known.loses.length === 0 && <p className="quiet">Không trùng file với mod nào.</p>}
         {known && <Overlaps title="Đè file của" list={known.wins} lines={lines} onPick={props.onPick} />}
         {known && <Overlaps title="Bị đè bởi" list={known.loses} lines={lines} onPick={props.onPick} />}
