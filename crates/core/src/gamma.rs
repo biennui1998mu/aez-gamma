@@ -986,11 +986,20 @@ fn pick(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// Moves everything over, on top of what is there. The empty folders stay behind.
+/// The G.A.M.M.A. Launcher does this with Robocopy, which takes a file of the same size and time for the
+/// same file and leaves it. A few weapons shoot differently for that, so co-op needs it here, too.
 fn pour(from: &Path, to: &Path) -> Result<()> {
     for entry in walkdir::WalkDir::new(from) {
         let entry = entry.explain("Không đọc được thư mục vừa giải nén.")?;
         let target = to.join(entry.path().strip_prefix(from).expect("below the start"));
-        let done = if entry.file_type().is_dir() { fs::create_dir_all(&target) } else { crate::journal::rename_patiently(entry.path(), &target) };
+        let seen = |path: &Path| fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()));
+        let done = if entry.file_type().is_dir() {
+            fs::create_dir_all(&target)
+        } else if seen(&target).is_some_and(|there| Some(there) == seen(entry.path())) {
+            Ok(())
+        } else {
+            crate::journal::rename_patiently(entry.path(), &target)
+        };
         done.explain("Không chép được file. Ổ đĩa có thể đã đầy.")?;
     }
     Ok(())
@@ -999,6 +1008,23 @@ fn pour(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_folder_wins_unless_robocopy_would_not_see_the_difference() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hour = |n: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + 3600 * n);
+        for (name, text, time) in [("a/same.ltx", "600", 1), ("b/same.ltx", "650", 1), ("a/size.ltx", "600", 1), ("b/size.ltx", "1000", 1), ("a/time.ltx", "600", 1), ("b/time.ltx", "650", 2)] {
+            let path = tmp.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            fs::File::options().write(true).open(&path).unwrap().set_modified(hour(time)).unwrap();
+        }
+        let to = tmp.path().join("to");
+        for from in ["a", "b"] {
+            pour(&tmp.path().join(from), &to).unwrap();
+        }
+        assert_eq!(["same", "size", "time"].map(|n| fs::read_to_string(to.join(n).with_extension("ltx")).unwrap()), ["600", "1000", "650"]);
+    }
 
     #[test]
     fn reads_the_odd_lines_of_the_real_list() {
