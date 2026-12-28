@@ -36,6 +36,8 @@ impl Git {
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(&self.program);
         command.args(["-c", "safe.directory=*", "-c", "core.quotepath=false", "-c", "core.longpaths=true"]);
+        // The app's store is a bare one, opened on purpose; Git may have been told to ignore those.
+        command.args(["-c", "safe.bareRepository=all"]);
         command.args(["-c", "pack.window=0", "-c", "pack.useSparse=false", "-c", "core.compression=1", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]);
         if self.bundled {
             command.args(["-c", "credential.helper=", "-c", "credential.helper=manager"]);

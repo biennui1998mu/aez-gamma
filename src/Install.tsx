@@ -83,7 +83,7 @@ export function Install(props: {
                     <button key={c} className="choice" data-first={choice.picked || undefined} role={single ? "radio" : "checkbox"} aria-checked={choice.picked} aria-disabled={fixed}
                       onPointerEnter={() => setLooked(choice)} onFocus={() => setLooked(choice)}
                       onClick={() => !fixed && void pick(api.pickOption(step.index, g, c))}>
-                      <span className={single ? "mark round" : "mark"}>{choice.picked && (single ? <i /> : <Check size={14} strokeWidth={3} />)}</span>
+                      <span className={single ? "mark round" : "mark"}>{choice.picked && (single ? <i /> : <Check size={12} strokeWidth={3} />)}</span>
                       <span>{choice.name}{choice.kind === "not_usable" && <span className="quiet"> không dùng được với bản này</span>}</span>
                     </button>
                   );
@@ -114,7 +114,7 @@ export function Install(props: {
           <legend>File này có nhiều phần<span className="quiet">Phần dưới đè phần trên</span></legend>
           {view.parts!.map((part, i) => (
             <button key={part.path} className="choice" role="checkbox" aria-checked={part.picked} onClick={() => void pick(api.pickPart(i, !part.picked))}>
-              <span className="mark">{part.picked && <Check size={14} strokeWidth={3} />}</span>
+              <span className="mark">{part.picked && <Check size={12} strokeWidth={3} />}</span>
               <span className="grow">{part.path || "Phần chính"}</span>
               <span className="quiet">{part.files} file</span>
             </button>

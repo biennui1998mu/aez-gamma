@@ -636,9 +636,9 @@ export function App({ api }: { api: Api }) {
           </div>
         )}
         <span className="grow" />
-        <button className="icon" disabled={!snap.undo || waiting} aria-label="Hoàn tác" title={snap.undo ? `Hoàn tác: ${snap.undo}` : "Chưa có gì để hoàn tác"} onClick={undo}><Undo2 size={18} /></button>
-        <button className="icon" disabled={!snap.redo || waiting} aria-label="Làm lại" title={snap.redo ? `Làm lại: ${snap.redo}` : "Chưa có gì để làm lại"} onClick={redo}><Redo2 size={18} /></button>
-        <button className="icon" aria-label="Cài đặt" title="Cài đặt" onClick={() => setAsk({ kind: "settings" })}><Gear size={18} /></button>
+        <button className="icon" disabled={!snap.undo || waiting} aria-label="Hoàn tác" title={snap.undo ? `Hoàn tác: ${snap.undo}` : "Chưa có gì để hoàn tác"} onClick={undo}><Undo2 size={16} /></button>
+        <button className="icon" disabled={!snap.redo || waiting} aria-label="Làm lại" title={snap.redo ? `Làm lại: ${snap.redo}` : "Chưa có gì để làm lại"} onClick={redo}><Redo2 size={16} /></button>
+        <button className="icon" aria-label="Cài đặt" title="Cài đặt" onClick={() => setAsk({ kind: "settings" })}><Gear size={16} /></button>
       </nav>
 
       {home ? (
@@ -665,16 +665,16 @@ export function App({ api }: { api: Api }) {
           ) : tab === "log" ? <Log lines={log.lines} /> : (
             <main className="mods">
               <div className="tools">
-                <label className="search"><Search size={16} />
+                <label className="search"><Search size={14} />
                   <input ref={searchBox} value={search} placeholder="Tìm mod" aria-label="Tìm mod" onChange={(e) => setSearch(e.target.value)} />
-                  {search && <button className="icon small" aria-label="Xóa ô tìm" title="Xóa ô tìm" onClick={() => setSearch("")}><X size={16} /></button>}
+                  {search && <button className="icon small" aria-label="Xóa ô tìm" title="Xóa ô tìm" onClick={() => setSearch("")}><X size={14} /></button>}
                 </label>
                 <select aria-label="Lọc" value={show} onChange={(e) => setShow(e.target.value as Show)}>
                   {FILTERS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                 </select>
                 <span className="grow" />
-                <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={16} />Thêm nhóm</button>
-                <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={16} />Cài mod</button>
+                <button disabled={waiting} onClick={() => setAsk({ kind: "name", line: null, before: chosen[0]?.name ?? null })}><FolderPlus size={14} />Thêm nhóm</button>
+                <button disabled={!canInstall} onClick={() => api.chooseArchives().then(add, fail)}><PackagePlus size={14} />Cài mod</button>
               </div>
               <div className="split">
                 <div className="list-side">
@@ -707,7 +707,7 @@ export function App({ api }: { api: Api }) {
         <div ref={onTop} popover="manual" className={note.bad ? "note bad" : "note"} role={note.bad ? "alert" : "status"} key={note.id}>
           <span>{note.text}{note.detail && <details><summary>Chi tiết</summary>{note.detail}</details>}</span>
           {note.undo && snap.undo && <button onClick={() => { setNote(null); undo(); }}>Hoàn tác</button>}
-          <button className="icon small" aria-label="Đóng" title="Đóng" onClick={() => setNote(null)}><X size={16} /></button>
+          <button className="icon small" aria-label="Đóng" title="Đóng" onClick={() => setNote(null)}><X size={14} /></button>
         </div>
       )}
 

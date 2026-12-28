@@ -24,8 +24,8 @@ export function Sync(props: {
         <p className="quiet">Repo {props.repo}</p>
         <span className="grow" />
         {props.along && <><p className="quiet">{props.along}</p><button onClick={props.onAlong} disabled={props.locked}>Đổi</button></>}
-        <button onClick={props.onReload} disabled={props.locked}><RotateCw size={16} />Tải lại</button>
-        <button onClick={props.onOpen}><ExternalLink size={16} />Mở trên GitHub</button>
+        <button onClick={props.onReload} disabled={props.locked}><RotateCw size={14} />Tải lại</button>
+        <button onClick={props.onOpen}><ExternalLink size={14} />Mở trên GitHub</button>
       </div>
       <div className="people">
         {problem ? <p className="notice bad">{problem.message}{problem.detail && <details><summary>Chi tiết</summary>{problem.detail}</details>}</p>

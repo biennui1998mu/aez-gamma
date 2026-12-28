@@ -45,7 +45,7 @@ describe("dragging", () => {
   });
   it("lands under a closed group as its last mod", () => expect(dropBefore(rows, 2)).toBe("Empty"));
   it("finds the gap under the pointer", () => {
-    const offsets = offsetsOf(rows); // 0 36 80 124 168 204 240
+    const offsets = offsetsOf(rows); // 0 32 72 112 152 184 216
     expect([-5, 10, 30, 50, 60, 239, 900].map((y) => gapAt(offsets, y))).toEqual([0, 0, 1, 1, 2, 6, 6]);
     expect(gapAt([0], 10)).toBe(0);
   });

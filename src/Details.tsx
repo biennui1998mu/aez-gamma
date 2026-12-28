@@ -70,7 +70,7 @@ export function Details(props: {
     <aside className="details">
       <header>
         <h2 title={one?.name}>{title}</h2>
-        <button className="icon" aria-label="Đóng" title="Đóng" onClick={props.onClose}><X size={18} /></button>
+        <button className="icon" aria-label="Đóng" title="Đóng" onClick={props.onClose}><X size={16} /></button>
       </header>
       <div className="details-body">
         {one?.kind === "mod" && (
@@ -90,7 +90,7 @@ export function Details(props: {
             ? <button disabled={props.locked} onClick={() => props.onToggle(names, !one.on)}>{one.on ? "Tắt" : "Bật"}</button>
             : <><button disabled={props.locked} onClick={() => props.onToggle(names, true)}>Bật hết</button><button disabled={props.locked} onClick={() => props.onToggle(names, false)}>Tắt hết</button></>)}
           {one && one.kind !== "fixed" && one.number === null && <button disabled={props.locked} onClick={() => props.onRename(one)}>Đổi tên</button>}
-          {one?.kind === "mod" && !one.missing && <button onClick={() => props.onFolder(one.name)}><FolderOpen size={16} />Mở thư mục</button>}
+          {one?.kind === "mod" && !one.missing && <button onClick={() => props.onFolder(one.name)}><FolderOpen size={14} />Mở thư mục</button>}
           {one?.kind !== "fixed" && <button disabled={props.locked} onClick={() => props.onRemove(selected.map((l) => l.name))}>{group ? "Bỏ nhóm" : "Gỡ"}</button>}
         </div>
         {group && <p className="quiet">Bỏ nhóm chỉ bỏ tên nhóm, các mod bên trong vẫn còn.</p>}

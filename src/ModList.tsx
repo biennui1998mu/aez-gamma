@@ -191,7 +191,7 @@ export function ModList(props: {
                 onPointerDown={down} onClick={(e) => (e.detail === 2 ? props.onOpen(line.name) : props.onSelect([line.name], line.name))}>
                 <button className="icon small" aria-label={row.open ? "Thu gọn nhóm" : "Mở nhóm"} title={row.open ? "Thu gọn" : "Mở ra"}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); props.onOpen(line.name); }}>
-                  {row.open ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                  {row.open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </button>
                 <span className="row-title">{line.title}</span>
                 <span className="row-count">{row.on === row.total ? row.total : `${row.on}/${row.total}`}</span>
@@ -207,10 +207,10 @@ export function ModList(props: {
                   e.stopPropagation();
                   props.onToggle(selected.has(line.name) ? [...selected] : [line.name], !line.on);
                 }}>
-                {line.on && <Check size={14} strokeWidth={3} />}
+                {line.on && <Check size={12} strokeWidth={3} />}
               </button>
               <span className="row-title">{line.title}</span>
-              {props.trouble.has(line.name) && <span className="row-trouble"><TriangleAlert size={14} />{line.missing ? "Mất thư mục" : "Trống"}</span>}
+              {props.trouble.has(line.name) && <span className="row-trouble"><TriangleAlert size={12} />{line.missing ? "Mất thư mục" : "Trống"}</span>}
               <span className="row-author">{line.author}</span>
               <span className="row-number">{line.number}</span>
             </div>

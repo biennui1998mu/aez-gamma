@@ -87,6 +87,8 @@ Luật quyết định nằm ở `PLANNING.md`, mục "Cập nhật mọi thứ 
 2. **Tải trong cửa sổ web của app: được.** Trang giả có nút tải, trang chờ, chuyển hướng: file 30 MB vào đúng thư mục chỉ định, giống từng byte, không hiện hộp lưu (`src-tauri/examples/download.rs`). Chưa thử với ModDB thật.
 3. **Danh sách 858 dòng: mượt.** Trong cửa sổ thật với bản cài thật, cuộn nhanh 240 khung: giữa 4,2 ms, tối đa 5,3 ms. Mở app tới lúc thấy danh sách: 1,8 giây (bản debug).
 
+**Kho Git của app là kho trần:** máy đặt `safe.bareRepository=explicit` (Terminal của Claude, hoặc người dùng tự đặt) thì Git coi như không có kho và báo `not in a git directory`. App luôn truyền `-c safe.bareRepository=all`.
+
 **Cửa sổ và game tách nhau:** đóng app khi game đang chạy thì game vẫn chạy; mở lại app thấy "Game đang chạy" và mở khóa khi game thoát.
 
 ## Cách kiểm app

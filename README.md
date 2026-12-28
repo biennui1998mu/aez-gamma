@@ -10,9 +10,32 @@ App Windows để chơi STALKER Anomaly + G.A.M.M.A. cùng nhóm bạn, thay cho
 2. Mở app, bấm **Chọn thư mục** và chỉ tới thư mục GAMMA (chỗ có file `ModOrganizer.exe`).
 3. Mở **Đồng bộ**, bấm **Lấy list** ở người bạn muốn chơi cùng, rồi quay lại bấm **Chơi**.
 
-Máy cần cài sẵn Anomaly và G.A.M.M.A. (bằng GAMMA Launcher). Không cần tài khoản GitHub: chỉ người đẩy list mới cần.
+Máy cần cài sẵn Anomaly và G.A.M.M.A.; chưa có thì làm theo mục dưới trước. Không cần tài khoản GitHub: chỉ người đẩy list mới cần.
 
 Có bản mới thì app tự bật thông báo, bấm **Cập nhật** là xong.
+
+## Máy chưa có gì thì bắt đầu từ đây
+
+Game miễn phí, không cần mua STALKER. Làm đúng thứ tự, theo [hướng dẫn chính thức của G.A.M.M.A.](https://github.com/Grokitach/Stalker_GAMMA/wiki/Installing-GAMMA) (trang đó đổi thì tin trang đó).
+
+**Chuẩn bị**
+
+- Ổ cứng trong máy còn trống ít nhất 150 GB, tốt nhất 200 GB. Không dùng ổ USB.
+- Tạo hai thư mục cạnh nhau trên cùng một ổ, ví dụ `D:\STALKER\Anomaly` và `D:\STALKER\GAMMA`. Không đặt trong Desktop, Documents, OneDrive hay Program Files.
+- Thêm hai thư mục đó vào phần loại trừ của phần mềm diệt virus.
+- Cài [7-Zip](https://7-zip.org), [.NET Framework 3.5](https://www.microsoft.com/en-us/download/details.aspx?id=21), [DirectX](https://www.microsoft.com/en-US/download/details.aspx?id=35) và [Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe).
+
+**Cài game**
+
+1. Tải [Anomaly 1.5.3](https://www.moddb.com/mods/stalker-anomaly/downloads/stalker-anomaly-153) (9 GB), giải nén bằng 7-Zip vào thư mục `Anomaly`. Chạy `AnomalyLauncher.exe`, bấm **Play** tới màn hình chính rồi thoát.
+2. Tải `GAMMA RC3.7z` (11 GB) ở một trong các link của hướng dẫn chính thức, giải nén vào thư mục `GAMMA`.
+3. Mở `GAMMA\.Grok's Modpack Installer\G.A.M.M.A. Launcher.exe`, bấm **First Install Initialization** (chỉ một lần). Mod Organizer hỏi thì chọn thư mục `Anomaly`, rồi đóng nó lại.
+4. Bấm **Install / Update GAMMA** và chờ tới khi hiện "Installation finished". Bước này lâu nhất. Tải từ ModDB hay bị chặn thì bật VPN rồi bấm lại.
+
+**Chơi cùng nhóm**
+
+5. Cài Anh Em Zone Launcher ở trên, chọn thư mục `GAMMA`, vào **Đồng bộ**, bấm **Lấy list**. Mod tự thêm, xrRazom và cài đặt MCM đi kèm list nếu người đẩy có gửi.
+6. Mở Steam, rồi bấm **Chơi** trong app. Từ đây không cần mở Mod Organizer hay GAMMA Launcher nữa.
 
 ## App làm gì
 

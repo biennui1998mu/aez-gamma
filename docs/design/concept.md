@@ -25,7 +25,7 @@ Chơi                                       Mod, Đồng bộ, Nhật ký
 ```
 
 - **Màn Chơi:** cảnh tràn kín. Góc dưới trái: câu trạng thái thật to, dòng phụ, dải mod, nút Chơi. Góc dưới phải: tên nơi trong cảnh và các bản đang dùng. Mỗi lần mở app một cảnh khác. Máy không có ảnh thì chỉ còn sương trên nền tối.
-- **PDA:** một tấm có hai góc vát (trên phải, dưới trái), cách mép cửa sổ 24 px nên vẫn thấy Zone xung quanh. Đáy PDA là **thanh máy** cao 88: trạng thái, dải mod (màn Mod), nút của màn đó, luôn cùng một chỗ.
+- **PDA:** một tấm có hai góc vát (trên phải, dưới trái), cách mép cửa sổ 24 px nên vẫn thấy Zone xung quanh. Đáy PDA là **thanh máy** cao 76: trạng thái, dải mod (màn Mod), nút của màn đó, luôn cùng một chỗ.
 - **Màn Đồng bộ:** list của từng người, mỗi người một hàng có dải mod của họ. Dòng đầu ghi đang đẩy kèm gì, có nút phụ "Đổi".
 - **Màn Nhật ký:** chữ chạy của git, curl, 7-Zip, đúng như chúng in ra.
 - Việc dài bắt đầu thì app tự chuyển sang Nhật ký. Chuyển đi chỗ khác được; khi đó phần trăm hiện ngay trên thẻ Nhật ký.
@@ -49,7 +49,7 @@ Cảnh **ngừng vẽ** khi cửa sổ không được chọn, khi PDA đang m�
 
 ## Dải mod
 
-Mỗi mod là một vạch đứng, theo đúng thứ tự trong danh sách, trái là nạp trước, phải là nạp sau và thắng. Các nhóm cách nhau 4 px, mod tự thêm sáng hơn mod của GAMMA. Mỗi vạch rộng tối đa 12 px. Đang bật thì sáng, tắt thì mờ, mod tự thêm cao hết dải; trống hoặc thiếu thì đỏ và cao hết dải. Rê chuột hiện tên, bấm thì nhảy tới mod đó. Cao 48 ở màn Chơi, 36 ở thanh máy, 28 ở hàng người chơi. Không vẽ vạch nào không ứng với một mod.
+Mỗi mod là một vạch đứng, theo đúng thứ tự trong danh sách, trái là nạp trước, phải là nạp sau và thắng. Các nhóm cách nhau 4 px, mod tự thêm sáng hơn mod của GAMMA. Mỗi vạch rộng tối đa 12 px. Đang bật thì sáng, tắt thì mờ, mod tự thêm cao hết dải; trống hoặc thiếu thì đỏ và cao hết dải. Rê chuột hiện tên, bấm thì nhảy tới mod đó. Cao 44 ở màn Chơi, 32 ở thanh máy, 24 ở hàng người chơi. Không vẽ vạch nào không ứng với một mod.
 
 ## Màu
 
@@ -75,11 +75,13 @@ App chỉ có nền tối.
 
 | Cỡ | Dùng cho |
 |---|---|
-| 104 / 800 khuôn, viết hoa; câu dài hơn 20 chữ cái thì 68; cửa sổ thấp thì nhỏ theo | câu trạng thái ở màn Chơi |
-| 34 / 800 khuôn | nút Chơi |
-| 26 / 750 nét liền (nút 23 / 800) | tiêu đề hộp thoại, trạng thái ở thanh máy, nút chính ở thanh máy |
-| 15 / 400 | chữ thường, tên mod |
-| 13 / 400 | chữ phụ, tác giả, số đếm |
+| 88 / 800 khuôn, viết hoa; câu dài hơn 20 chữ cái thì 58; cửa sổ thấp thì nhỏ theo | câu trạng thái ở màn Chơi |
+| 30 / 800 khuôn | nút Chơi |
+| 22 / 750 nét liền (nút 20 / 800) | tiêu đề hộp thoại, trạng thái ở thanh máy, nút chính ở thanh máy |
+| 14 / 400 | chữ thường, tên mod |
+| 12 / 400 | chữ phụ, tác giả, số đếm |
+
+Cỡ chữ và hàng thu lại khoảng một phần mười ở bản 0.5.1 vì anh Sơn thấy hơi to: thấy được nhiều mod hơn trong một màn. Không nhỏ hơn 12 vì dấu tiếng Việt dính vào nhau.
 
 Chỉ câu trạng thái ở màn Chơi và tên app viết hoa, vì chữ phun khuôn ngoài đời viết hoa.
 
@@ -89,7 +91,7 @@ Mũi tên `amber` (đường vào) giữa ba cung `tan` đang xoáy (dị thư�
 
 ## Khoảng cách
 
-Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại 24, giữa các khối 16, trong nút 8 × 16. Hàng mod cao 36, hàng nhóm cao 44. Góc: PDA và hộp thoại vát 20, nút chính vát 12 ở dưới phải, còn lại bo 2.
+Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại 24, giữa các khối 16, trong nút 6 × 12. Hàng mod cao 32, hàng nhóm cao 40. Góc: PDA và hộp thoại vát 20, nút chính vát 12 ở dưới phải, còn lại bo 2.
 
 ## Mẫu dùng lại (mỗi thứ đúng một mẫu)
 
@@ -97,18 +99,18 @@ Bội số của 4. Lề màn Chơi 40, lề PDA 24, trong PDA và hộp thoại
 |---|---|
 | Nút chính | nền `amber`, chữ `soot` khuôn, một góc vát. Mỗi màn một nút |
 | Nút phụ | nền `plate-2`, viền `seam`, chữ `bone`; trên cảnh thì nền `soot` 70% |
-| Nút hình | ô 32 × 32, hình 18, luôn có nhãn khi rê chuột |
-| Bật/tắt mod | ô vuông 18, bật thì đầy `bone` và có dấu tích |
+| Nút hình | ô 32 × 32, hình 16, luôn có nhãn khi rê chuột |
+| Bật/tắt mod | ô vuông 16, bật thì đầy `bone` và có dấu tích |
 | Hàng | chữ trái, số đếm phải, cắt bằng … |
 | Chờ | vạch `amber` dưới hộp thoại đầy dần theo phần trăm thật; không biết phần trăm thì chỉ ghi chữ |
 | Việc dài | vạch 3 px trên thanh máy (ở màn Chơi: trên dải mod) đầy dần bằng `amber`, theo số thật; chưa biết tổng thì không vẽ |
-| Hàng của người chơi | cao 92: tên 15/600, dòng chữ phụ 13, dải mod cao 28, nút phụ "Lấy list" bên phải |
-| Nhật ký | chữ Cascadia Mono 13 (đây là chữ của chương trình, cần thẳng cột), nền `soot`. Lệnh màu `bone`, lời chương trình `ash`, xong `moss`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
+| Hàng của người chơi | cao 80: tên 14/600, dòng chữ phụ 12, dải mod cao 24, nút phụ "Lấy list" bên phải |
+| Nhật ký | chữ Cascadia Mono 12 (đây là chữ của chương trình, cần thẳng cột), nền `soot`. Lệnh màu `bone`, lời chương trình `ash`, xong `moss`, lỗi `rust`. Đang ở cuối thì tự cuộn theo, kéo lên thì đứng yên |
 | Có bản mới | góc dưới phải màn Chơi ghi bản đang dùng, và **một** nút phụ cạnh nút Chơi. GAMMA và xrRazom chỉ có nút, không bật hộp thoại. Một thứ có bản mới thì nút gọi tên nó ("Cập nhật xrRazom"), nhiều thứ thì "Cập nhật" |
 | Chọn thứ cập nhật | một hộp thoại cho cả GAMMA, xrRazom và app: mỗi thứ một hàng công tắc (mẫu Phần đi kèm), dưới hàng là chi tiết mở ra được. Chỉ hiện thứ có bản mới; các thứ còn lại gom vào một dòng chữ phụ "… đã mới nhất". Thứ chưa cài (xrRazom) thì công tắc để tắt |
 | Popup bản mới | hộp thoại thường, tự bật khi app có bản mới hoặc người mình lấy list vừa đẩy bản mới. Tiêu đề nói cái gì mới, dưới là các dòng "có gì mới", hai nút: Để sau và nút chính. Lúc tải dùng đúng mẫu Chờ. Không bật khi đang chơi, đang chạy việc dài hay đang mở hộp thoại khác |
 | Phiên bản đang dùng | một hàng trong Cài đặt ghi cả ba bản, một nút "Kiểm tra" |
-| Phần đi kèm | hàng có công tắc, đúng mẫu công tắc trong Cài đặt: tên 15/600, dòng chữ phụ nói chuyện gì sẽ xảy ra. Dùng cả khi đẩy lên và khi lấy về; chỉ hiện phần thật sự có |
+| Phần đi kèm | hàng có công tắc, đúng mẫu công tắc trong Cài đặt: tên 14/600, dòng chữ phụ nói chuyện gì sẽ xảy ra. Dùng cả khi đẩy lên và khi lấy về; chỉ hiện phần thật sự có |
 | Báo kết quả | một dòng nổi trên thanh máy, ở màn Chơi thì dưới hàng thẻ, tự ẩn sau 6 giây, có nút Hoàn tác nếu lùi được |
 | Lỗi | cùng chỗ với báo kết quả, vạch trái `rust`, không tự ẩn |
 | Trống | một câu nói phải làm gì tiếp, không hình minh họa |

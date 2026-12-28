@@ -7,8 +7,8 @@ export type Row =
 
 export type Show = "all" | "mine" | "off" | "trouble";
 
-export const MOD_HEIGHT = 36;
-export const GROUP_HEIGHT = 44;
+export const MOD_HEIGHT = 32;
+export const GROUP_HEIGHT = 40;
 
 /** Lets people type without accents: "sung" finds "Súng". */
 export function plain(text: string): string {
